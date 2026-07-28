@@ -90,8 +90,9 @@ void accepts_concurrent_producers() {
       auto& producer_results = results[producer];
       producer_results.reserve(tasks_per_producer);
       for (std::size_t task = 0; task < tasks_per_producer; ++task) {
-        producer_results.push_back(runtime.submit(
-            [producer, task] { return producer * tasks_per_producer + task; }));
+        producer_results.push_back(runtime.submit([producer, task, tasks_per_producer] {
+          return producer * tasks_per_producer + task;
+        }));
       }
     });
   }
