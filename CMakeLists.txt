@@ -66,6 +66,25 @@ if(TASKSTEAD_BUILD_BENCHMARKS)
     taskstead_throughput_benchmark
     PROPERTIES CXX_EXTENSIONS OFF
   )
+
+  if(MSVC)
+    target_compile_options(
+      taskstead_throughput_benchmark
+      PRIVATE /W4 /permissive-
+    )
+  else()
+    target_compile_options(
+      taskstead_throughput_benchmark
+      PRIVATE -Wall -Wextra -Wpedantic
+    )
+  endif()
+
+  if(TASKSTEAD_BUILD_TESTS)
+    add_test(
+      NAME taskstead_benchmark_smoke
+      COMMAND taskstead_throughput_benchmark --tasks 8 --iterations 1
+    )
+  endif()
 endif()
 
 configure_package_config_file(

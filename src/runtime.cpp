@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <limits>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -158,6 +159,17 @@ struct runtime::impl {
   }
 
   void enqueue(std::unique_ptr<detail::task_base> task) {
+    enqueue_impl(std::move(task), nullptr);
+  }
+
+  void enqueue_until(std::unique_ptr<detail::task_base> task,
+                     std::chrono::steady_clock::time_point deadline) {
+    enqueue_impl(std::move(task), &deadline);
+  }
+
+  void enqueue_impl(
+      std::unique_ptr<detail::task_base> task,
+      const std::chrono::steady_clock::time_point* admission_deadline) {
     bool execute_inline = false;
 
     {
@@ -167,6 +179,7 @@ struct runtime::impl {
       if (current_runtime == this) {
         ++accepted;
         ++active;
+        peak_active = std::max(peak_active, active);
         execute_inline = true;
       } else {
         if (options.admission == admission_policy::reject &&
@@ -174,13 +187,32 @@ struct runtime::impl {
           throw overload_error{};
         }
 
-        space_available.wait(lock, [this] {
-          return state != lifecycle::running || queue.size() < options.queue_capacity;
-        });
+        if (admission_deadline != nullptr &&
+            std::chrono::steady_clock::now() >= *admission_deadline) {
+          throw admission_timeout{};
+        }
+
+        const auto has_capacity_or_stopped = [this] {
+          return state != lifecycle::running ||
+                 queue.size() < options.queue_capacity;
+        };
+
+        if (admission_deadline == nullptr) {
+          space_available.wait(lock, has_capacity_or_stopped);
+        } else {
+          space_available.wait_until(lock, *admission_deadline,
+                                     has_capacity_or_stopped);
+        }
         ensure_running();
+
+        if (admission_deadline != nullptr &&
+            std::chrono::steady_clock::now() >= *admission_deadline) {
+          throw admission_timeout{};
+        }
 
         ++accepted;
         queue.push_back(std::move(task));
+        peak_queued = std::max(peak_queued, queue.size());
       }
     }
 
@@ -215,6 +247,7 @@ struct runtime::impl {
         task = std::move(queue.front());
         queue.pop_front();
         ++active;
+        peak_active = std::max(peak_active, active);
       }
 
       space_available.notify_one();
@@ -314,6 +347,8 @@ struct runtime::impl {
         .cancelled = cancelled,
         .queued = queue.size(),
         .active = active,
+        .peak_queued = peak_queued,
+        .peak_active = peak_active,
     };
   }
 
@@ -334,6 +369,8 @@ struct runtime::impl {
   std::uint64_t failed = 0;
   std::uint64_t cancelled = 0;
   std::size_t active = 0;
+  std::size_t peak_queued = 0;
+  std::size_t peak_active = 0;
 
   std::mutex shutdown_mutex;
 };
@@ -366,6 +403,21 @@ runtime::~runtime() {
 
 void runtime::enqueue(std::unique_ptr<detail::task_base> task) {
   impl_->enqueue(std::move(task));
+}
+
+void runtime::enqueue_until(
+    std::unique_ptr<detail::task_base> task,
+    std::chrono::steady_clock::time_point deadline) {
+  impl_->enqueue_until(std::move(task), deadline);
+}
+
+auto runtime::bulk_window_size() const noexcept -> std::size_t {
+  const auto workers = worker_count();
+  const auto capacity = queue_capacity();
+  if (capacity > std::numeric_limits<std::size_t>::max() - workers) {
+    return std::numeric_limits<std::size_t>::max();
+  }
+  return workers + capacity;
 }
 
 void runtime::shutdown(shutdown_mode mode) { impl_->shutdown(mode); }

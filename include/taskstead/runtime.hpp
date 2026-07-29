@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -39,6 +41,8 @@ struct runtime_stats {
   std::uint64_t cancelled = 0;
   std::size_t queued = 0;
   std::size_t active = 0;
+  std::size_t peak_queued = 0;
+  std::size_t peak_active = 0;
 };
 
 class runtime_stopped : public std::runtime_error {
@@ -49,6 +53,12 @@ class runtime_stopped : public std::runtime_error {
 class overload_error : public std::runtime_error {
  public:
   overload_error() : std::runtime_error("taskstead queue is full") {}
+};
+
+class admission_timeout : public std::runtime_error {
+ public:
+  admission_timeout()
+      : std::runtime_error("taskstead task admission timed out") {}
 };
 
 class task_cancelled : public std::runtime_error {
@@ -248,6 +258,14 @@ class runtime final {
   [[nodiscard]] auto submit(F&& function);
 
   template <class F>
+  [[nodiscard]] auto submit_for(std::chrono::steady_clock::duration timeout,
+                                F&& function);
+
+  template <class F>
+  [[nodiscard]] auto submit_until(
+      std::chrono::steady_clock::time_point deadline, F&& function);
+
+  template <class F>
   decltype(auto) run(F&& body);
 
   template <std::ranges::input_range Range, class Mapper>
@@ -270,7 +288,20 @@ class runtime final {
   template <class F>
   [[nodiscard]] auto submit_task(F&& function, detail::task_observer observer);
 
+  template <class F>
+  [[nodiscard]] auto submit_task_until(
+      std::chrono::steady_clock::time_point deadline, F&& function,
+      detail::task_observer observer);
+
+  template <class F, class EnqueueFunction>
+  [[nodiscard]] auto submit_task_with(F&& function,
+                                      detail::task_observer observer,
+                                      EnqueueFunction&& enqueue_function);
+
   void enqueue(std::unique_ptr<detail::task_base> task);
+  void enqueue_until(std::unique_ptr<detail::task_base> task,
+                     std::chrono::steady_clock::time_point deadline);
+  [[nodiscard]] auto bulk_window_size() const noexcept -> std::size_t;
 
   std::unique_ptr<impl> impl_;
 };
@@ -282,6 +313,47 @@ auto runtime::submit(F&& function) {
 
 template <class F>
 auto runtime::submit_task(F&& function, detail::task_observer observer) {
+  return submit_task_with(
+      std::forward<F>(function), std::move(observer),
+      [this](std::unique_ptr<detail::task_base> task) {
+        enqueue(std::move(task));
+      });
+}
+
+template <class F>
+auto runtime::submit_for(std::chrono::steady_clock::duration timeout,
+                         F&& function) {
+  const auto now = std::chrono::steady_clock::now();
+  const auto remaining = std::chrono::steady_clock::time_point::max() - now;
+  const auto deadline =
+      timeout <= std::chrono::steady_clock::duration::zero()
+          ? now
+          : timeout >= remaining
+                ? std::chrono::steady_clock::time_point::max()
+                : now + timeout;
+  return submit_until(deadline, std::forward<F>(function));
+}
+
+template <class F>
+auto runtime::submit_until(std::chrono::steady_clock::time_point deadline,
+                           F&& function) {
+  return submit_task_until(deadline, std::forward<F>(function), {});
+}
+
+template <class F>
+auto runtime::submit_task_until(std::chrono::steady_clock::time_point deadline,
+                                F&& function,
+                                detail::task_observer observer) {
+  return submit_task_with(
+      std::forward<F>(function), std::move(observer),
+      [this, deadline](std::unique_ptr<detail::task_base> task) {
+        enqueue_until(std::move(task), deadline);
+      });
+}
+
+template <class F, class EnqueueFunction>
+auto runtime::submit_task_with(F&& function, detail::task_observer observer,
+                               EnqueueFunction&& enqueue_function) {
   using function_type = std::decay_t<F>;
 
   static_assert(std::is_move_constructible_v<function_type>,
@@ -297,7 +369,7 @@ auto runtime::submit_task(F&& function, detail::task_observer observer) {
   auto task = std::make_unique<detail::task_model<function_type, result_type>>(
       std::forward<F>(function), std::move(observer));
   auto result = task->get_future();
-  enqueue(std::move(task));
+  std::invoke(std::forward<EnqueueFunction>(enqueue_function), std::move(task));
   return result;
 }
 
@@ -404,10 +476,23 @@ auto runtime::parallel_map(Range&& input, Mapper&& mapper) {
   mapper_type prototype(std::forward<Mapper>(mapper));
 
   return run([&](scope& work) {
+    const auto window_size = bulk_window_size();
     std::vector<std::future<result_type>> futures;
+
+    std::vector<result_type> results;
     if constexpr (std::ranges::sized_range<Range>) {
-      futures.reserve(static_cast<std::size_t>(std::ranges::size(input)));
+      const auto input_size =
+          static_cast<std::size_t>(std::ranges::size(input));
+      futures.reserve(std::min(window_size, input_size));
+      results.reserve(input_size);
     }
+
+    auto collect_batch = [&] {
+      for (auto& future : futures) {
+        results.push_back(future.get());
+      }
+      futures.clear();
+    };
 
     for (auto&& source : input) {
       item_type item(std::forward<decltype(source)>(source));
@@ -415,13 +500,13 @@ auto runtime::parallel_map(Range&& input, Mapper&& mapper) {
                                        std::stop_token stop) mutable -> result_type {
         return detail::invoke_with_stop(function, stop, std::move(value));
       }));
+
+      if (futures.size() == window_size) {
+        collect_batch();
+      }
     }
 
-    std::vector<result_type> results;
-    results.reserve(futures.size());
-    for (auto& future : futures) {
-      results.push_back(future.get());
-    }
+    collect_batch();
     return results;
   });
 }
@@ -445,10 +530,19 @@ void runtime::parallel_for_each(Range&& input, Function&& function) {
   function_type prototype(std::forward<Function>(function));
 
   run([&](scope& work) {
+    const auto window_size = bulk_window_size();
     std::vector<std::future<void>> futures;
     if constexpr (std::ranges::sized_range<Range>) {
-      futures.reserve(static_cast<std::size_t>(std::ranges::size(input)));
+      futures.reserve(std::min(
+          window_size, static_cast<std::size_t>(std::ranges::size(input))));
     }
+
+    auto join_batch = [&] {
+      for (auto& future : futures) {
+        future.get();
+      }
+      futures.clear();
+    };
 
     for (auto&& source : input) {
       item_type item(std::forward<decltype(source)>(source));
@@ -456,11 +550,13 @@ void runtime::parallel_for_each(Range&& input, Function&& function) {
                                        std::stop_token stop) mutable {
         detail::invoke_with_stop(operation, stop, std::move(value));
       }));
+
+      if (futures.size() == window_size) {
+        join_batch();
+      }
     }
 
-    for (auto& future : futures) {
-      future.get();
-    }
+    join_batch();
   });
 }
 
