@@ -15,6 +15,11 @@ find_package(Threads REQUIRED)
 option(TASKSTEAD_BUILD_TESTS "Build Taskstead unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(TASKSTEAD_BUILD_EXAMPLES "Build Taskstead examples" ${PROJECT_IS_TOP_LEVEL})
 option(TASKSTEAD_BUILD_BENCHMARKS "Build Taskstead benchmarks" OFF)
+option(
+  TASKSTEAD_BUILD_APPLICATIONS
+  "Build Taskstead reference applications"
+  ${PROJECT_IS_TOP_LEVEL}
+)
 
 add_library(taskstead src/runtime.cpp)
 add_library(taskstead::taskstead ALIAS taskstead)
@@ -85,6 +90,11 @@ if(TASKSTEAD_BUILD_BENCHMARKS)
       COMMAND taskstead_throughput_benchmark --tasks 8 --iterations 1
     )
   endif()
+endif()
+
+if(TASKSTEAD_BUILD_APPLICATIONS)
+  add_subdirectory(apps/dupes)
+  add_subdirectory(apps/logs)
 endif()
 
 configure_package_config_file(
