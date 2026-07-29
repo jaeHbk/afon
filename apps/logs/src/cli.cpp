@@ -1,4 +1,4 @@
-#include "taskstead_logs/cli.hpp"
+#include "afon_logs/cli.hpp"
 
 #include <charconv>
 #include <ostream>
@@ -6,7 +6,7 @@
 #include <system_error>
 #include <utility>
 
-#include "taskstead/runtime.hpp"
+#include "afon/runtime.hpp"
 
 namespace {
 
@@ -18,7 +18,7 @@ namespace {
   const auto* end = begin + text.size();
   const auto [position, error] = std::from_chars(begin, end, value);
   if (text.empty() || error != std::errc{} || position != end || value == 0) {
-    throw taskstead_logs::usage_error(std::string(option) +
+    throw afon_logs::usage_error(std::string(option) +
                                       " requires a positive integer");
   }
   return value;
@@ -54,7 +54,7 @@ namespace {
 
 }  // namespace
 
-namespace taskstead_logs {
+namespace afon_logs {
 
 auto parse_arguments(std::span<const std::string_view> arguments)
     -> command_line {
@@ -111,7 +111,7 @@ auto parse_arguments(std::span<const std::string_view> arguments)
 }
 
 auto usage() -> std::string {
-  return "Usage: taskstead-logs [options] <file-or-directory>...\n"
+  return "Usage: afon-logs [options] <file-or-directory>...\n"
          "\n"
          "Options:\n"
          "  --workers <count>         Worker threads (default: hardware)\n"
@@ -143,12 +143,12 @@ auto run(std::span<const std::string_view> arguments, std::ostream& output,
       return success_exit_code;
     }
 
-    taskstead::runtime runtime({
+    afon::runtime runtime({
         .workers = parsed.workers,
         .queue_capacity = parsed.queue_capacity,
     });
     const auto result = analyze_logs(parsed.inputs, runtime);
-    runtime.shutdown(taskstead::shutdown_mode::drain);
+    runtime.shutdown(afon::shutdown_mode::drain);
     write_report(result, output);
     return success_exit_code;
   } catch (const usage_error& exception) {
@@ -160,4 +160,4 @@ auto run(std::span<const std::string_view> arguments, std::ostream& output,
   }
 }
 
-}  // namespace taskstead_logs
+}  // namespace afon_logs

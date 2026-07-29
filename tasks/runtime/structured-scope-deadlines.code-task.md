@@ -3,7 +3,7 @@
 ## Description
 Add cooperative deadlines to structured scopes so related child tasks share a
 time budget and remain joined before control returns. This enables bounded
-workflows without weakening Taskstead's lifetime guarantees.
+workflows without weakening Afon's lifetime guarantees.
 
 ## Background
 Scopes already propagate explicit stop requests and sibling failure. Callers

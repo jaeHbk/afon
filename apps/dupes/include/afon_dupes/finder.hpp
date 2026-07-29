@@ -10,11 +10,11 @@
 #include <string>
 #include <vector>
 
-namespace taskstead {
+namespace afon {
 class runtime;
 }
 
-namespace taskstead_dupes {
+namespace afon_dupes {
 
 struct duplicate_group {
   std::uintmax_t file_size = 0;
@@ -50,7 +50,7 @@ class scan_cancelled : public std::runtime_error {
 };
 
 [[nodiscard]] auto find_duplicates(const std::filesystem::path& root,
-                                   taskstead::runtime& runtime,
+                                   afon::runtime& runtime,
                                    scan_options options = {}) -> scan_result;
 
-}  // namespace taskstead_dupes
+}  // namespace afon_dupes

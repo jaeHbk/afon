@@ -11,7 +11,7 @@ active counts. Those instantaneous values cannot show whether a queue was
 previously saturated or how much concurrency a workload reached.
 
 ## Technical Requirements
-1. Add `peak_queued` and `peak_active` fields to `taskstead::runtime_stats`.
+1. Add `peak_queued` and `peak_active` fields to `afon::runtime_stats`.
 2. Update each high-water value while holding the runtime state mutex.
 3. Count inline nested execution as active work.
 4. Keep high-water values monotonic for the lifetime of a runtime.

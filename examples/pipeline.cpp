@@ -4,10 +4,10 @@
 #include <stop_token>
 #include <vector>
 
-#include "taskstead/runtime.hpp"
+#include "afon/runtime.hpp"
 
 int main() {
-  taskstead::runtime runtime({
+  afon::runtime runtime({
       .workers = 4,
       .queue_capacity = 16,
   });
@@ -18,7 +18,7 @@ int main() {
   const auto squares =
       runtime.parallel_map(input, [](std::stop_token stop, std::uint64_t value) {
         if (stop.stop_requested()) {
-          throw taskstead::task_cancelled{};
+          throw afon::task_cancelled{};
         }
         return value * value;
       });
@@ -27,5 +27,5 @@ int main() {
     std::cout << value << '\n';
   }
 
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 }

@@ -6,7 +6,7 @@
 #include <thread>
 #include <vector>
 
-#include "taskstead_dupes/cli.hpp"
+#include "afon_dupes/cli.hpp"
 
 namespace {
 
@@ -38,7 +38,7 @@ int main(int argc, char* argv[]) {
     }
   });
 
-  const auto exit_code = taskstead_dupes::run(
+  const auto exit_code = afon_dupes::run(
       arguments, std::cout, std::cerr, stop_source.get_token());
   interrupt_monitor.request_stop();
   interrupt_monitor.join();

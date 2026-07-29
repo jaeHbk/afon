@@ -1,11 +1,11 @@
-# taskstead-dupes
+# afon-dupes
 
-`taskstead-dupes` finds byte-identical regular files below one directory. It is
-a practical Taskstead pipeline:
+`afon-dupes` finds byte-identical regular files below one directory. It is
+a practical Afon pipeline:
 
 1. Discover regular files recursively without following symlinks.
 2. Discard file-size groups that cannot contain duplicates.
-3. Hash remaining candidates in parallel through a bounded Taskstead runtime.
+3. Hash remaining candidates in parallel through a bounded Afon runtime.
 4. Byte-compare matching fingerprints before reporting a duplicate.
 
 The FNV-1a fingerprint is only a fast candidate filter. Exact comparison is the
@@ -13,21 +13,21 @@ source of truth, so a fingerprint collision cannot create a false duplicate.
 
 ## Build
 
-From the Taskstead repository root:
+From the Afon repository root:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target taskstead_dupes_cli --parallel
+cmake --build build --target afon_dupes_cli --parallel
 ```
 
-The executable is `build/apps/dupes/taskstead-dupes` on single-configuration
+The executable is `build/apps/dupes/afon-dupes` on single-configuration
 generators. Reference applications can be disabled with
-`-DTASKSTEAD_BUILD_APPLICATIONS=OFF`.
+`-DAFON_BUILD_APPLICATIONS=OFF`.
 
 ## Use
 
 ```sh
-taskstead-dupes [options] <root>
+afon-dupes [options] <root>
 
 Options:
   --workers <count>         Worker threads (default: hardware)

@@ -2,7 +2,7 @@
 
 ## Description
 Create a second reference CLI that parses large line-oriented log sets and
-merges per-file aggregates. It should demonstrate Taskstead with independent
+merges per-file aggregates. It should demonstrate Afon with independent
 I/O-heavy units and deterministic reduction.
 
 ## Background
@@ -14,13 +14,13 @@ that can be merged without shared hot-path mutation.
 1. Accept multiple files or recursively discover files under a directory.
 2. Parse a documented common log format into status, byte, and endpoint
    aggregates.
-3. Process files as bounded Taskstead tasks with local aggregation.
+3. Process files as bounded Afon tasks with local aggregation.
 4. Merge results deterministically and report malformed-line counts.
 5. Add fixtures covering valid input, malformed lines, empty files, and read
    failures.
 
 ## Dependencies
-- Taskstead runtime and standard C++20 library.
+- Afon runtime and standard C++20 library.
 - A documented initial log format selected before implementation.
 
 ## Implementation Approach

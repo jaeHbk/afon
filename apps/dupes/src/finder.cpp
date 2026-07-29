@@ -1,4 +1,4 @@
-#include "taskstead_dupes/finder.hpp"
+#include "afon_dupes/finder.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,7 +16,7 @@
 #include <string_view>
 #include <utility>
 
-#include "taskstead/runtime.hpp"
+#include "afon/runtime.hpp"
 
 namespace {
 
@@ -39,7 +39,7 @@ struct fingerprinted_file {
 
 class progress_tracker {
  public:
-  explicit progress_tracker(taskstead_dupes::scan_options options)
+  explicit progress_tracker(afon_dupes::scan_options options)
       : callback_(std::move(options.progress_callback)),
         interval_(std::max(options.progress_interval,
                            std::chrono::milliseconds::zero())),
@@ -90,7 +90,7 @@ class progress_tracker {
     last_report_ = now;
   }
 
-  std::function<void(const taskstead_dupes::scan_progress&)> callback_;
+  std::function<void(const afon_dupes::scan_progress&)> callback_;
   std::chrono::milliseconds interval_;
   std::chrono::steady_clock::time_point last_report_;
   std::atomic<std::size_t> files_discovered_ = 0;
@@ -105,7 +105,7 @@ class progress_tracker {
 
 [[noreturn]] void throw_path_error(std::string_view action,
                                    const fs::path& path) {
-  throw taskstead_dupes::scan_error(std::string(action) + ": " +
+  throw afon_dupes::scan_error(std::string(action) + ": " +
                                     display_path(path));
 }
 
@@ -116,14 +116,14 @@ class progress_tracker {
 
 void check_cancelled(std::stop_token stop) {
   if (stop.stop_requested()) {
-    throw taskstead_dupes::scan_cancelled{};
+    throw afon_dupes::scan_cancelled{};
   }
 }
 
 void check_hash_cancelled(std::stop_token scope_stop,
                           std::stop_token scan_stop) {
   if (scope_stop.stop_requested() || scan_stop.stop_requested()) {
-    throw taskstead::task_cancelled{};
+    throw afon::task_cancelled{};
   }
 }
 
@@ -262,7 +262,7 @@ void check_hash_cancelled(std::stop_token scope_stop,
   } catch (const fs::filesystem_error& filesystem_error) {
     const auto affected_path =
         filesystem_error.path1().empty() ? root : filesystem_error.path1();
-    throw taskstead_dupes::scan_error(std::string("cannot scan path: ") +
+    throw afon_dupes::scan_error(std::string("cannot scan path: ") +
                                       display_path(affected_path) + ": " +
                                       filesystem_error.code().message());
   }
@@ -272,7 +272,7 @@ void check_hash_cancelled(std::stop_token scope_stop,
 
 void append_verified_groups(
     const std::vector<fs::path>& candidates, std::uintmax_t file_size,
-    std::vector<taskstead_dupes::duplicate_group>& output,
+    std::vector<afon_dupes::duplicate_group>& output,
     std::stop_token stop, progress_tracker& progress) {
   std::vector<std::vector<fs::path>> equivalence_classes;
 
@@ -306,7 +306,7 @@ void append_verified_groups(
 }
 
 [[nodiscard]] auto hash_candidates(
-    const std::vector<file_candidate>& candidates, taskstead::runtime& runtime,
+    const std::vector<file_candidate>& candidates, afon::runtime& runtime,
     std::stop_token scan_stop, progress_tracker& progress)
     -> std::vector<fingerprinted_file> {
   const auto workers = runtime.worker_count();
@@ -316,7 +316,7 @@ void append_verified_groups(
           ? std::numeric_limits<std::size_t>::max()
           : workers + capacity;
 
-  return runtime.run([&](taskstead::scope& work) {
+  return runtime.run([&](afon::scope& work) {
     std::vector<std::future<fingerprinted_file>> futures;
     futures.reserve(std::min(window_size, candidates.size()));
     std::vector<fingerprinted_file> output;
@@ -351,10 +351,10 @@ void append_verified_groups(
 
 }  // namespace
 
-namespace taskstead_dupes {
+namespace afon_dupes {
 
 auto find_duplicates(const std::filesystem::path& root,
-                     taskstead::runtime& runtime,
+                     afon::runtime& runtime,
                      scan_options options) -> scan_result {
   progress_tracker progress(options);
 
@@ -385,7 +385,7 @@ auto find_duplicates(const std::filesystem::path& root,
     try {
       fingerprinted =
           hash_candidates(candidates, runtime, options.stop_token, progress);
-    } catch (const taskstead::task_cancelled&) {
+    } catch (const afon::task_cancelled&) {
       throw scan_cancelled{};
     }
 
@@ -420,4 +420,4 @@ auto find_duplicates(const std::filesystem::path& root,
   }
 }
 
-}  // namespace taskstead_dupes
+}  // namespace afon_dupes

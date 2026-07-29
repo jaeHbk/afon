@@ -1,4 +1,4 @@
-#include "taskstead_dupes/cli.hpp"
+#include "afon_dupes/cli.hpp"
 
 #include <charconv>
 #include <ostream>
@@ -6,7 +6,7 @@
 #include <system_error>
 #include <vector>
 
-#include "taskstead/runtime.hpp"
+#include "afon/runtime.hpp"
 
 namespace {
 
@@ -18,7 +18,7 @@ namespace {
   const auto* end = begin + text.size();
   const auto [position, error] = std::from_chars(begin, end, value);
   if (text.empty() || error != std::errc{} || position != end || value == 0) {
-    throw taskstead_dupes::usage_error(std::string(option) +
+    throw afon_dupes::usage_error(std::string(option) +
                                        " requires a positive integer");
   }
   return value;
@@ -57,7 +57,7 @@ namespace {
 
 }  // namespace
 
-namespace taskstead_dupes {
+namespace afon_dupes {
 
 auto parse_arguments(std::span<const std::string_view> arguments)
     -> command_line {
@@ -125,7 +125,7 @@ auto parse_arguments(std::span<const std::string_view> arguments)
 }
 
 auto usage() -> std::string {
-  return "Usage: taskstead-dupes [options] <root>\n"
+  return "Usage: afon-dupes [options] <root>\n"
          "\n"
          "Options:\n"
          "  --workers <count>         Worker threads (default: hardware)\n"
@@ -161,7 +161,7 @@ auto run(std::span<const std::string_view> arguments, std::ostream& output,
       return success_exit_code;
     }
 
-    taskstead::runtime runtime({
+    afon::runtime runtime({
         .workers = parsed.workers,
         .queue_capacity = parsed.queue_capacity,
     });
@@ -175,7 +175,7 @@ auto run(std::span<const std::string_view> arguments, std::ostream& output,
     }
 
     const auto result = find_duplicates(parsed.root, runtime, std::move(options));
-    runtime.shutdown(taskstead::shutdown_mode::drain);
+    runtime.shutdown(afon::shutdown_mode::drain);
     write_report(result, output);
     return success_exit_code;
   } catch (const usage_error& exception) {
@@ -190,4 +190,4 @@ auto run(std::span<const std::string_view> arguments, std::ostream& output,
   }
 }
 
-}  // namespace taskstead_dupes
+}  // namespace afon_dupes

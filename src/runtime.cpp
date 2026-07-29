@@ -1,4 +1,4 @@
-#include "taskstead/runtime.hpp"
+#include "afon/runtime.hpp"
 
 #include <algorithm>
 #include <deque>
@@ -20,7 +20,7 @@ enum class lifecycle {
 
 }  // namespace
 
-namespace taskstead {
+namespace afon {
 
 struct detail::scope_state::impl {
   mutable std::mutex mutex;
@@ -109,7 +109,7 @@ struct runtime::impl {
   explicit impl(runtime_options requested)
       : options(requested), workers_count(resolve_worker_count(requested.workers)) {
     if (options.queue_capacity == 0) {
-      throw std::invalid_argument("taskstead queue_capacity must be greater than zero");
+      throw std::invalid_argument("afon queue_capacity must be greater than zero");
     }
 
     start_workers();
@@ -432,4 +432,4 @@ auto runtime::queue_capacity() const noexcept -> std::size_t {
   return impl_->options.queue_capacity;
 }
 
-}  // namespace taskstead
+}  // namespace afon

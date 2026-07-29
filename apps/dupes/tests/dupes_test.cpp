@@ -1,5 +1,5 @@
-#include "taskstead_dupes/cli.hpp"
-#include "taskstead_dupes/finder.hpp"
+#include "afon_dupes/cli.hpp"
+#include "afon_dupes/finder.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include "taskstead/runtime.hpp"
+#include "afon/runtime.hpp"
 
 namespace {
 
@@ -56,7 +56,7 @@ class temporary_directory {
 
     for (std::uint64_t attempt = 0; attempt < 100; ++attempt) {
       path_ = fs::temp_directory_path() /
-              ("taskstead-dupes-test-" + std::to_string(timestamp) + "-" +
+              ("afon-dupes-test-" + std::to_string(timestamp) + "-" +
                std::to_string(sequence.fetch_add(1)));
       std::error_code error;
       if (fs::create_directory(path_, error)) {
@@ -92,7 +92,7 @@ void write_file(const fs::path& path, std::string_view contents) {
   }
 }
 
-[[nodiscard]] auto filenames(const taskstead_dupes::duplicate_group& group)
+[[nodiscard]] auto filenames(const afon_dupes::duplicate_group& group)
     -> std::vector<std::string> {
   std::vector<std::string> output;
   for (const auto& path : group.files) {
@@ -109,10 +109,10 @@ void finds_nested_duplicates_and_empty_files() {
   write_file(directory.path() / "empty-a", "");
   write_file(directory.path() / "nested" / "empty-b", "");
 
-  taskstead::runtime runtime({.workers = 2, .queue_capacity = 2});
+  afon::runtime runtime({.workers = 2, .queue_capacity = 2});
   const auto result =
-      taskstead_dupes::find_duplicates(directory.path(), runtime);
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+      afon_dupes::find_duplicates(directory.path(), runtime);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   REQUIRE(result.files_discovered == 5);
   REQUIRE(result.files_hashed == 4);
@@ -129,10 +129,10 @@ void excludes_same_size_files_with_different_content() {
   write_file(directory.path() / "one.bin", "abcd");
   write_file(directory.path() / "two.bin", "wxyz");
 
-  taskstead::runtime runtime({.workers = 2, .queue_capacity = 1});
+  afon::runtime runtime({.workers = 2, .queue_capacity = 1});
   const auto result =
-      taskstead_dupes::find_duplicates(directory.path(), runtime);
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+      afon_dupes::find_duplicates(directory.path(), runtime);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   REQUIRE(result.files_discovered == 2);
   REQUIRE(result.files_hashed == 2);
@@ -142,11 +142,11 @@ void excludes_same_size_files_with_different_content() {
 void reports_missing_roots() {
   temporary_directory directory;
   const auto missing = directory.path() / "missing";
-  taskstead::runtime runtime({.workers = 1, .queue_capacity = 1});
+  afon::runtime runtime({.workers = 1, .queue_capacity = 1});
 
-  require_throws<taskstead_dupes::scan_error>(
-      [&] { static_cast<void>(taskstead_dupes::find_duplicates(missing, runtime)); });
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  require_throws<afon_dupes::scan_error>(
+      [&] { static_cast<void>(afon_dupes::find_duplicates(missing, runtime)); });
+  runtime.shutdown(afon::shutdown_mode::drain);
 }
 
 void parses_runtime_options_and_rejects_invalid_input() {
@@ -157,34 +157,34 @@ void parses_runtime_options_and_rejects_invalid_input() {
       "--progress",
       "/data",
   };
-  const auto parsed = taskstead_dupes::parse_arguments(valid);
+  const auto parsed = afon_dupes::parse_arguments(valid);
   REQUIRE(parsed.workers == 3);
   REQUIRE(parsed.queue_capacity == 7);
   REQUIRE(parsed.show_progress);
   REQUIRE(parsed.root == fs::path("/data"));
 
   const std::vector<std::string_view> help = {"--help"};
-  REQUIRE(taskstead_dupes::parse_arguments(help).show_help);
+  REQUIRE(afon_dupes::parse_arguments(help).show_help);
 
   const std::vector<std::string_view> zero_workers = {"--workers", "0", "."};
-  require_throws<taskstead_dupes::usage_error>(
-      [&] { static_cast<void>(taskstead_dupes::parse_arguments(zero_workers)); });
+  require_throws<afon_dupes::usage_error>(
+      [&] { static_cast<void>(afon_dupes::parse_arguments(zero_workers)); });
 
   const std::vector<std::string_view> unknown = {"--unknown", "."};
-  require_throws<taskstead_dupes::usage_error>(
-      [&] { static_cast<void>(taskstead_dupes::parse_arguments(unknown)); });
+  require_throws<afon_dupes::usage_error>(
+      [&] { static_cast<void>(afon_dupes::parse_arguments(unknown)); });
 
   const std::vector<std::string_view> two_roots = {"one", "two"};
-  require_throws<taskstead_dupes::usage_error>(
-      [&] { static_cast<void>(taskstead_dupes::parse_arguments(two_roots)); });
+  require_throws<afon_dupes::usage_error>(
+      [&] { static_cast<void>(afon_dupes::parse_arguments(two_roots)); });
 
   const std::vector<std::string_view> missing_root;
-  require_throws<taskstead_dupes::usage_error>(
-      [&] { static_cast<void>(taskstead_dupes::parse_arguments(missing_root)); });
+  require_throws<afon_dupes::usage_error>(
+      [&] { static_cast<void>(afon_dupes::parse_arguments(missing_root)); });
 }
 
 void writes_stable_machine_friendly_reports() {
-  taskstead_dupes::scan_result result{
+  afon_dupes::scan_result result{
       .files_discovered = 4,
       .files_hashed = 3,
       .groups = {{
@@ -194,7 +194,7 @@ void writes_stable_machine_friendly_reports() {
   };
   std::ostringstream output;
 
-  taskstead_dupes::write_report(result, output);
+  afon_dupes::write_report(result, output);
 
   REQUIRE(output.str() ==
           "duplicate-set bytes=12 files=2\n"
@@ -208,8 +208,8 @@ void cli_returns_distinct_exit_codes() {
   std::ostringstream error;
   const std::vector<std::string_view> invalid = {"--workers", "bad", "."};
 
-  REQUIRE(taskstead_dupes::run(invalid, output, error) ==
-          taskstead_dupes::usage_error_exit_code);
+  REQUIRE(afon_dupes::run(invalid, output, error) ==
+          afon_dupes::usage_error_exit_code);
   REQUIRE(error.str().find("positive integer") != std::string::npos);
 
   output.str("");
@@ -217,8 +217,8 @@ void cli_returns_distinct_exit_codes() {
   temporary_directory directory;
   const auto missing = (directory.path() / "missing").string();
   const std::vector<std::string_view> scan_failure = {missing};
-  REQUIRE(taskstead_dupes::run(scan_failure, output, error) ==
-          taskstead_dupes::scan_error_exit_code);
+  REQUIRE(afon_dupes::run(scan_failure, output, error) ==
+          afon_dupes::scan_error_exit_code);
   REQUIRE(error.str().find("root does not exist") != std::string::npos);
 }
 
@@ -237,8 +237,8 @@ void cli_scans_with_explicit_runtime_dimensions() {
   std::ostringstream output;
   std::ostringstream error;
 
-  REQUIRE(taskstead_dupes::run(arguments, output, error) ==
-          taskstead_dupes::success_exit_code);
+  REQUIRE(afon_dupes::run(arguments, output, error) ==
+          afon_dupes::success_exit_code);
   REQUIRE(error.str().empty());
   REQUIRE(output.str().find("duplicate-set bytes=9 files=2") !=
           std::string::npos);
@@ -257,8 +257,8 @@ void cli_treats_no_duplicates_as_success() {
   std::ostringstream output;
   std::ostringstream error;
 
-  REQUIRE(taskstead_dupes::run(arguments, output, error) ==
-          taskstead_dupes::success_exit_code);
+  REQUIRE(afon_dupes::run(arguments, output, error) ==
+          afon_dupes::success_exit_code);
   REQUIRE(error.str().empty());
   REQUIRE(output.str() ==
           "summary files=2 hashed=0 duplicate_sets=0 duplicate_files=0\n");
@@ -270,18 +270,18 @@ void reports_monotonic_progress() {
   write_file(directory.path() / "nested" / "second", "duplicate");
   write_file(directory.path() / "unique", "different");
 
-  std::vector<taskstead_dupes::scan_progress> snapshots;
-  taskstead::runtime runtime({.workers = 2, .queue_capacity = 2});
-  const auto result = taskstead_dupes::find_duplicates(
+  std::vector<afon_dupes::scan_progress> snapshots;
+  afon::runtime runtime({.workers = 2, .queue_capacity = 2});
+  const auto result = afon_dupes::find_duplicates(
       directory.path(), runtime,
       {
           .progress_callback =
-              [&](const taskstead_dupes::scan_progress& progress) {
+              [&](const afon_dupes::scan_progress& progress) {
                 snapshots.push_back(progress);
               },
           .progress_interval = 0ms,
       });
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   REQUIRE(result.groups.size() == 1);
   REQUIRE(!snapshots.empty());
@@ -307,27 +307,27 @@ void cancellation_stops_admission_and_joins_accepted_work() {
   }
 
   std::stop_source stop_source;
-  taskstead::runtime runtime({.workers = 2, .queue_capacity = 2});
+  afon::runtime runtime({.workers = 2, .queue_capacity = 2});
   bool cancelled = false;
   try {
-    static_cast<void>(taskstead_dupes::find_duplicates(
+    static_cast<void>(afon_dupes::find_duplicates(
         directory.path(), runtime,
         {
             .stop_token = stop_source.get_token(),
             .progress_callback =
-                [&](const taskstead_dupes::scan_progress& progress) {
+                [&](const afon_dupes::scan_progress& progress) {
                   if (progress.files_hashed >= 1) {
                     stop_source.request_stop();
                   }
                 },
             .progress_interval = 0ms,
         }));
-  } catch (const taskstead_dupes::scan_cancelled&) {
+  } catch (const afon_dupes::scan_cancelled&) {
     cancelled = true;
   }
 
   const auto settled = runtime.stats();
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   REQUIRE(cancelled);
   REQUIRE(settled.accepted < file_count);
@@ -349,8 +349,8 @@ void cli_reports_progress_and_cancellation() {
   };
   std::ostringstream output;
   std::ostringstream error;
-  REQUIRE(taskstead_dupes::run(progress_arguments, output, error) ==
-          taskstead_dupes::success_exit_code);
+  REQUIRE(afon_dupes::run(progress_arguments, output, error) ==
+          afon_dupes::success_exit_code);
   REQUIRE(error.str().find("progress discovered=2 hashed=2 verified=2") !=
           std::string::npos);
 
@@ -359,9 +359,9 @@ void cli_reports_progress_and_cancellation() {
   output.str("");
   error.str("");
   const std::vector<std::string_view> cancelled_arguments = {root};
-  REQUIRE(taskstead_dupes::run(cancelled_arguments, output, error,
+  REQUIRE(afon_dupes::run(cancelled_arguments, output, error,
                                stop_source.get_token()) ==
-          taskstead_dupes::cancelled_exit_code);
+          afon_dupes::cancelled_exit_code);
   REQUIRE(output.str().empty());
   REQUIRE(error.str().find("duplicate scan cancelled") != std::string::npos);
 }

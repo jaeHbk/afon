@@ -1,13 +1,16 @@
-# Taskstead
+# Afon
 
-Taskstead is a bounded structured task runtime for C++20. It runs ordinary
+Afon is a bounded structured task runtime for C++20. It runs ordinary
 callables on a runtime-sized worker pool while keeping admission, cancellation,
 child-task lifetimes, result propagation, and shutdown behavior explicit.
 
-Taskstead is intended for CPU work and controlled use of blocking operations.
+`Afon` (pronounced "AV-on") is Welsh for "river." The name carries Rio's flow
+metaphor forward while distinguishing this bounded, structured implementation.
+
+Afon is intended for CPU work and controlled use of blocking operations.
 It is not a socket reactor or coroutine I/O framework.
 
-## Why Taskstead
+## Why Afon
 
 - Thread-safe submission from multiple producers
 - Bounded queue with blocking or rejecting admission
@@ -23,9 +26,9 @@ It is not a socket reactor or coroutine I/O framework.
 ## Basic Use
 
 ```cpp
-#include <taskstead/runtime.hpp>
+#include <afon/runtime.hpp>
 
-taskstead::runtime runtime({
+afon::runtime runtime({
     .workers = 4,
     .queue_capacity = 256,
 });
@@ -35,7 +38,7 @@ auto answer = runtime.submit([] {
 });
 
 std::cout << answer.get() << '\n';
-runtime.shutdown(taskstead::shutdown_mode::drain);
+runtime.shutdown(afon::shutdown_mode::drain);
 ```
 
 A callable may accept a `std::stop_token`:
@@ -56,7 +59,7 @@ be forcibly stopped.
 `runtime::run` creates a scope that cannot finish while child tasks remain:
 
 ```cpp
-auto page = runtime.run([](taskstead::scope& work) {
+auto page = runtime.run([](afon::scope& work) {
     auto profile = work.spawn(load_profile);
     auto orders = work.spawn(load_orders);
     return render(profile.get(), orders.get());
@@ -89,7 +92,7 @@ counts. It also reports current `queued` and `active` work plus monotonic
 The queue capacity applies to waiting tasks; running tasks are not included.
 
 - `admission_policy::block` waits for capacity.
-- `admission_policy::reject` throws `taskstead::overload_error`.
+- `admission_policy::reject` throws `afon::overload_error`.
 
 Blocking runtimes also support per-submission admission budgets:
 
@@ -99,9 +102,9 @@ auto other = runtime.submit_until(deadline, do_other_work);
 ```
 
 If queue capacity is not acquired before the steady-clock deadline, submission
-throws `taskstead::admission_timeout` and the task is not accepted. Runtime
-shutdown still reports `taskstead::runtime_stopped`, while a runtime configured
-with rejecting admission continues to report `taskstead::overload_error`
+throws `afon::admission_timeout` and the task is not accepted. Runtime
+shutdown still reports `afon::runtime_stopped`, while a runtime configured
+with rejecting admission continues to report `afon::overload_error`
 immediately.
 
 Submission from one of the runtime's own workers executes inline. This prevents
@@ -115,7 +118,7 @@ has expired. Deeply recursive task submission can increase stack use.
 joins the workers.
 
 `shutdown_mode::cancel_pending` additionally settles queued tasks with
-`taskstead::task_cancelled` and requests cancellation for running tasks.
+`afon::task_cancelled` and requests cancellation for running tasks.
 
 The destructor uses `cancel_pending`. Shutdown cannot complete until running
 callables return, and shutdown from one of the runtime's worker threads is
@@ -132,20 +135,20 @@ ctest --test-dir build --output-on-failure
 Optional targets:
 
 ```sh
-cmake -S . -B build-bench -DTASKSTEAD_BUILD_BENCHMARKS=ON
+cmake -S . -B build-bench -DAFON_BUILD_BENCHMARKS=ON
 cmake --build build-bench --parallel
-./build-bench/taskstead_throughput_benchmark > results.csv
+./build-bench/afon_throughput_benchmark > results.csv
 ```
 
 The benchmark performs one warm-up and three measured iterations by default.
-It compares direct execution, `std::async`, and Taskstead across no-op,
-CPU-bound, and short blocking work. Taskstead runs at 1, 2, and 4 workers with
+It compares direct execution, `std::async`, and Afon across no-op,
+CPU-bound, and short blocking work. Afon runs at 1, 2, and 4 workers with
 queue capacities of 1 and 64. Use `--tasks` and `--iterations` to adjust run
 length.
 
 Output is CSV with platform, compiler, hardware concurrency, workload,
 executor, runtime dimensions, elapsed nanoseconds, throughput, checksum, and
-Taskstead high-water statistics. Every observation validates its checksum
+Afon high-water statistics. Every observation validates its checksum
 before it is reported.
 
 Benchmark results include operating-system scheduling, compiler, power, and
@@ -155,24 +158,24 @@ runtime regression threshold.
 
 ## Practical Applications
 
-[`taskstead-dupes`](apps/dupes/README.md) is a complete duplicate-file finder
-built on Taskstead. It recursively discovers files, filters candidates by size,
+[`afon-dupes`](apps/dupes/README.md) is a complete duplicate-file finder
+built on Afon. It recursively discovers files, filters candidates by size,
 hashes candidates in parallel, and verifies matching hashes byte for byte.
 
-[`taskstead-logs`](apps/logs/README.md) processes Common Log Format files in
+[`afon-logs`](apps/logs/README.md) processes Common Log Format files in
 parallel and deterministically merges status, endpoint, byte, and malformed-line
 aggregates.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target taskstead_dupes_cli --parallel
-./build/apps/dupes/taskstead-dupes --workers 4 --queue-capacity 64 /data
+cmake --build build --target afon_dupes_cli --parallel
+./build/apps/dupes/afon-dupes --workers 4 --queue-capacity 64 /data
 
-cmake --build build --target taskstead_logs_cli --parallel
-./build/apps/logs/taskstead-logs --workers 4 /var/log/httpd
+cmake --build build --target afon_logs_cli --parallel
+./build/apps/logs/afon-logs --workers 4 /var/log/httpd
 ```
 
-Set `TASKSTEAD_BUILD_APPLICATIONS=OFF` to omit reference application targets.
+Set `AFON_BUILD_APPLICATIONS=OFF` to omit reference application targets.
 
 Install and consume through CMake:
 
@@ -181,8 +184,8 @@ cmake --install build --prefix /desired/prefix
 ```
 
 ```cmake
-find_package(taskstead CONFIG REQUIRED)
-target_link_libraries(my_target PRIVATE taskstead::taskstead)
+find_package(afon CONFIG REQUIRED)
+target_link_libraries(my_target PRIVATE afon::afon)
 ```
 
 ## Guarantees
@@ -194,7 +197,7 @@ target_link_libraries(my_target PRIVATE taskstead::taskstead)
 - Task exceptions are rethrown by `std::future::get`.
 - `parallel_map` preserves result order.
 
-Taskstead currently uses a mutex and condition-variable queue. Scheduling
+Afon currently uses a mutex and condition-variable queue. Scheduling
 internals are intentionally hidden so measured implementations such as work
 stealing can be introduced without changing callers.
 

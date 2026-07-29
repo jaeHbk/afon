@@ -38,11 +38,11 @@ jobs:
         run: cmake --build build-consumer --config Release --parallel
 
       - name: Run package consumer
-        run: ./build-consumer/taskstead_package_consumer
+        run: ./build-consumer/afon_package_consumer
         if: runner.os != 'Windows'
 
       - name: Run package consumer (Windows)
-        run: ./build-consumer/Release/taskstead_package_consumer.exe
+        run: ./build-consumer/Release/afon_package_consumer.exe
         if: runner.os == 'Windows'
 
   address-undefined-sanitizers:

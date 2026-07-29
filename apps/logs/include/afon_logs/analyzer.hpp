@@ -8,11 +8,11 @@
 #include <string>
 #include <vector>
 
-namespace taskstead {
+namespace afon {
 class runtime;
 }
 
-namespace taskstead_logs {
+namespace afon_logs {
 
 struct analysis_result {
   std::size_t files_processed = 0;
@@ -34,6 +34,6 @@ class analysis_error : public std::runtime_error {
 
 [[nodiscard]] auto analyze_logs(
     const std::vector<std::filesystem::path>& inputs,
-    taskstead::runtime& runtime) -> analysis_result;
+    afon::runtime& runtime) -> analysis_result;
 
-}  // namespace taskstead_logs
+}  // namespace afon_logs

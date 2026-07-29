@@ -6,7 +6,7 @@ admission gives request-driven systems a way to preserve latency budgets
 without switching all submissions to immediate rejection.
 
 ## Background
-Taskstead currently offers only indefinite blocking or immediate rejection
+Afon currently offers only indefinite blocking or immediate rejection
 when its bounded queue is full. Services and interactive applications often
 need a middle option that waits briefly before shedding work.
 

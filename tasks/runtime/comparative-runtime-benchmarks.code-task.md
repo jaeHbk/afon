@@ -1,17 +1,17 @@
 # Task: Add Comparative Runtime Benchmarks
 
 ## Description
-Expand benchmarks to quantify Taskstead's scheduling overhead, saturation
+Expand benchmarks to quantify Afon's scheduling overhead, saturation
 behavior, and memory characteristics against simple baselines. The results
 should guide runtime changes and help users choose appropriate workloads.
 
 ## Background
-The current throughput benchmark reports a single Taskstead path. Without
+The current throughput benchmark reports a single Afon path. Without
 baselines, workload variation, or machine-readable output, performance changes
 cannot be interpreted reliably.
 
 ## Technical Requirements
-1. Benchmark direct execution, Taskstead submission, and a standard-library
+1. Benchmark direct execution, Afon submission, and a standard-library
    baseline over identical workloads.
 2. Include no-op, CPU-bound, and short blocking workload profiles.
 3. Measure throughput and wall-clock latency at multiple worker and queue sizes.
@@ -35,7 +35,7 @@ cannot be interpreted reliably.
    - Given one benchmark workload and configuration
    - When the benchmark runs
    - Then it reports comparable observations for direct, standard-library, and
-     Taskstead execution where each is applicable
+     Afon execution where each is applicable
 
 2. **Workload Coverage**
    - Given the benchmark binary

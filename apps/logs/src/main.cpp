@@ -2,7 +2,7 @@
 #include <string_view>
 #include <vector>
 
-#include "taskstead_logs/cli.hpp"
+#include "afon_logs/cli.hpp"
 
 int main(int argc, char* argv[]) {
   std::vector<std::string_view> arguments;
@@ -11,5 +11,5 @@ int main(int argc, char* argv[]) {
     arguments.emplace_back(argv[index]);
   }
 
-  return taskstead_logs::run(arguments, std::cout, std::cerr);
+  return afon_logs::run(arguments, std::cout, std::cerr);
 }

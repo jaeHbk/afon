@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(
-  taskstead
+  afon
   VERSION 0.1.0
   DESCRIPTION "A bounded structured task runtime for C++20"
   LANGUAGES CXX
@@ -12,21 +12,21 @@ include(GNUInstallDirs)
 
 find_package(Threads REQUIRED)
 
-option(TASKSTEAD_BUILD_TESTS "Build Taskstead unit tests" ${PROJECT_IS_TOP_LEVEL})
-option(TASKSTEAD_BUILD_EXAMPLES "Build Taskstead examples" ${PROJECT_IS_TOP_LEVEL})
-option(TASKSTEAD_BUILD_BENCHMARKS "Build Taskstead benchmarks" OFF)
+option(AFON_BUILD_TESTS "Build Afon unit tests" ${PROJECT_IS_TOP_LEVEL})
+option(AFON_BUILD_EXAMPLES "Build Afon examples" ${PROJECT_IS_TOP_LEVEL})
+option(AFON_BUILD_BENCHMARKS "Build Afon benchmarks" OFF)
 option(
-  TASKSTEAD_BUILD_APPLICATIONS
-  "Build Taskstead reference applications"
+  AFON_BUILD_APPLICATIONS
+  "Build Afon reference applications"
   ${PROJECT_IS_TOP_LEVEL}
 )
 
-add_library(taskstead src/runtime.cpp)
-add_library(taskstead::taskstead ALIAS taskstead)
+add_library(afon src/runtime.cpp)
+add_library(afon::afon ALIAS afon)
 
-target_compile_features(taskstead PUBLIC cxx_std_20)
+target_compile_features(afon PUBLIC cxx_std_20)
 set_target_properties(
-  taskstead
+  afon
   PROPERTIES
     CXX_EXTENSIONS OFF
     VERSION ${PROJECT_VERSION}
@@ -34,84 +34,84 @@ set_target_properties(
 )
 
 target_include_directories(
-  taskstead
+  afon
   PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
-target_link_libraries(taskstead PUBLIC Threads::Threads)
+target_link_libraries(afon PUBLIC Threads::Threads)
 
 if(MSVC)
-  target_compile_options(taskstead PRIVATE /W4 /permissive-)
+  target_compile_options(afon PRIVATE /W4 /permissive-)
 else()
-  target_compile_options(taskstead PRIVATE -Wall -Wextra -Wpedantic)
+  target_compile_options(afon PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-if(TASKSTEAD_BUILD_TESTS)
+if(AFON_BUILD_TESTS)
   enable_testing()
-  add_executable(taskstead_tests tests/runtime_test.cpp)
-  target_link_libraries(taskstead_tests PRIVATE taskstead::taskstead)
-  set_target_properties(taskstead_tests PROPERTIES CXX_EXTENSIONS OFF)
-  add_test(NAME taskstead_tests COMMAND taskstead_tests)
+  add_executable(afon_tests tests/runtime_test.cpp)
+  target_link_libraries(afon_tests PRIVATE afon::afon)
+  set_target_properties(afon_tests PROPERTIES CXX_EXTENSIONS OFF)
+  add_test(NAME afon_tests COMMAND afon_tests)
 endif()
 
-if(TASKSTEAD_BUILD_EXAMPLES)
-  add_executable(taskstead_pipeline_example examples/pipeline.cpp)
-  target_link_libraries(taskstead_pipeline_example PRIVATE taskstead::taskstead)
-  set_target_properties(taskstead_pipeline_example PROPERTIES CXX_EXTENSIONS OFF)
+if(AFON_BUILD_EXAMPLES)
+  add_executable(afon_pipeline_example examples/pipeline.cpp)
+  target_link_libraries(afon_pipeline_example PRIVATE afon::afon)
+  set_target_properties(afon_pipeline_example PROPERTIES CXX_EXTENSIONS OFF)
 endif()
 
-if(TASKSTEAD_BUILD_BENCHMARKS)
-  add_executable(taskstead_throughput_benchmark benchmarks/throughput.cpp)
+if(AFON_BUILD_BENCHMARKS)
+  add_executable(afon_throughput_benchmark benchmarks/throughput.cpp)
   target_link_libraries(
-    taskstead_throughput_benchmark
-    PRIVATE taskstead::taskstead
+    afon_throughput_benchmark
+    PRIVATE afon::afon
   )
   set_target_properties(
-    taskstead_throughput_benchmark
+    afon_throughput_benchmark
     PROPERTIES CXX_EXTENSIONS OFF
   )
 
   if(MSVC)
     target_compile_options(
-      taskstead_throughput_benchmark
+      afon_throughput_benchmark
       PRIVATE /W4 /permissive-
     )
   else()
     target_compile_options(
-      taskstead_throughput_benchmark
+      afon_throughput_benchmark
       PRIVATE -Wall -Wextra -Wpedantic
     )
   endif()
 
-  if(TASKSTEAD_BUILD_TESTS)
+  if(AFON_BUILD_TESTS)
     add_test(
-      NAME taskstead_benchmark_smoke
-      COMMAND taskstead_throughput_benchmark --tasks 8 --iterations 1
+      NAME afon_benchmark_smoke
+      COMMAND afon_throughput_benchmark --tasks 8 --iterations 1
     )
   endif()
 endif()
 
-if(TASKSTEAD_BUILD_APPLICATIONS)
+if(AFON_BUILD_APPLICATIONS)
   add_subdirectory(apps/dupes)
   add_subdirectory(apps/logs)
 endif()
 
 configure_package_config_file(
-  cmake/tasksteadConfig.cmake.in
-  "${CMAKE_CURRENT_BINARY_DIR}/tasksteadConfig.cmake"
-  INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/taskstead"
+  cmake/afonConfig.cmake.in
+  "${CMAKE_CURRENT_BINARY_DIR}/afonConfig.cmake"
+  INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/afon"
 )
 
 write_basic_package_version_file(
-  "${CMAKE_CURRENT_BINARY_DIR}/tasksteadConfigVersion.cmake"
+  "${CMAKE_CURRENT_BINARY_DIR}/afonConfigVersion.cmake"
   VERSION ${PROJECT_VERSION}
   COMPATIBILITY SameMajorVersion
 )
 
 install(
-  TARGETS taskstead
-  EXPORT tasksteadTargets
+  TARGETS afon
+  EXPORT afonTargets
   ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
@@ -124,15 +124,15 @@ install(
 )
 
 install(
-  EXPORT tasksteadTargets
-  FILE tasksteadTargets.cmake
-  NAMESPACE taskstead::
-  DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/taskstead"
+  EXPORT afonTargets
+  FILE afonTargets.cmake
+  NAMESPACE afon::
+  DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/afon"
 )
 
 install(
   FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/tasksteadConfig.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/tasksteadConfigVersion.cmake"
-  DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/taskstead"
+    "${CMAKE_CURRENT_BINARY_DIR}/afonConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/afonConfigVersion.cmake"
+  DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/afon"
 )

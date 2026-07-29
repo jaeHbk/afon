@@ -1,4 +1,4 @@
-#include "taskstead_logs/analyzer.hpp"
+#include "afon_logs/analyzer.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -10,7 +10,7 @@
 #include <system_error>
 #include <utility>
 
-#include "taskstead/runtime.hpp"
+#include "afon/runtime.hpp"
 
 namespace {
 
@@ -28,7 +28,7 @@ struct parsed_record {
 
 [[noreturn]] void throw_path_error(std::string_view action,
                                    const fs::path& path) {
-  throw taskstead_logs::analysis_error(std::string(action) + ": " +
+  throw afon_logs::analysis_error(std::string(action) + ": " +
                                        display_path(path));
 }
 
@@ -114,13 +114,13 @@ template <class Integer>
 }
 
 [[nodiscard]] auto analyze_file(const fs::path& path)
-    -> taskstead_logs::analysis_result {
+    -> afon_logs::analysis_result {
   std::ifstream input(path);
   if (!input) {
     throw_path_error("cannot open log file", path);
   }
 
-  taskstead_logs::analysis_result result{.files_processed = 1};
+  afon_logs::analysis_result result{.files_processed = 1};
   std::string line;
   while (std::getline(input, line)) {
     ++result.lines_total;
@@ -146,8 +146,8 @@ template <class Integer>
   return result;
 }
 
-void merge(taskstead_logs::analysis_result& destination,
-           const taskstead_logs::analysis_result& source) {
+void merge(afon_logs::analysis_result& destination,
+           const afon_logs::analysis_result& source) {
   destination.files_processed += source.files_processed;
   destination.lines_total += source.lines_total;
   destination.valid_lines += source.valid_lines;
@@ -206,7 +206,7 @@ void merge(taskstead_logs::analysis_result& destination,
     } catch (const fs::filesystem_error& filesystem_error) {
       const auto affected_path =
           filesystem_error.path1().empty() ? path : filesystem_error.path1();
-      throw taskstead_logs::analysis_error(
+      throw afon_logs::analysis_error(
           std::string("cannot scan input: ") + display_path(affected_path) +
           ": " + filesystem_error.code().message());
     }
@@ -219,10 +219,10 @@ void merge(taskstead_logs::analysis_result& destination,
 
 }  // namespace
 
-namespace taskstead_logs {
+namespace afon_logs {
 
 auto analyze_logs(const std::vector<std::filesystem::path>& inputs,
-                  taskstead::runtime& runtime) -> analysis_result {
+                  afon::runtime& runtime) -> analysis_result {
   if (inputs.empty()) {
     throw analysis_error("at least one log input is required");
   }
@@ -240,4 +240,4 @@ auto analyze_logs(const std::vector<std::filesystem::path>& inputs,
   return result;
 }
 
-}  // namespace taskstead_logs
+}  // namespace afon_logs

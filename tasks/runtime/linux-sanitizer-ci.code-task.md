@@ -6,7 +6,7 @@ Actions to their current major version. This catches memory defects and data
 races before runtime changes are merged.
 
 ## Background
-The existing CI matrix builds, tests, installs, and consumes Taskstead on three
+The existing CI matrix builds, tests, installs, and consumes Afon on three
 operating systems, but it has no sanitizer coverage. Concurrency behavior is
 especially vulnerable to regressions that ordinary tests may not expose.
 

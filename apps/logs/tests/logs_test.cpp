@@ -1,5 +1,5 @@
-#include "taskstead_logs/analyzer.hpp"
-#include "taskstead_logs/cli.hpp"
+#include "afon_logs/analyzer.hpp"
+#include "afon_logs/cli.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-#include "taskstead/runtime.hpp"
+#include "afon/runtime.hpp"
 
 namespace {
 
@@ -56,7 +56,7 @@ class temporary_directory {
 
     for (std::uint64_t attempt = 0; attempt < 100; ++attempt) {
       path_ = fs::temp_directory_path() /
-              ("taskstead-logs-test-" + std::to_string(timestamp) + "-" +
+              ("afon-logs-test-" + std::to_string(timestamp) + "-" +
                std::to_string(sequence.fetch_add(1)));
       std::error_code error;
       if (fs::create_directory(path_, error)) {
@@ -109,10 +109,10 @@ void aggregates_valid_and_malformed_logs() {
   write_file(directory.path() / "nested" / "two.log",
              record("GET", "/health", 200, "5"));
 
-  taskstead::runtime runtime({.workers = 2, .queue_capacity = 2});
+  afon::runtime runtime({.workers = 2, .queue_capacity = 2});
   const auto result =
-      taskstead_logs::analyze_logs({directory.path()}, runtime);
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+      afon_logs::analyze_logs({directory.path()}, runtime);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   REQUIRE(result.files_processed == 2);
   REQUIRE(result.lines_total == 4);
@@ -134,15 +134,15 @@ void results_are_deterministic_across_worker_counts() {
   write_file(directory.path() / "nested" / "two.log",
              record("DELETE", "/z", 204, "-"));
 
-  taskstead::runtime serial({.workers = 1, .queue_capacity = 1});
+  afon::runtime serial({.workers = 1, .queue_capacity = 1});
   const auto serial_result =
-      taskstead_logs::analyze_logs({directory.path()}, serial);
-  serial.shutdown(taskstead::shutdown_mode::drain);
+      afon_logs::analyze_logs({directory.path()}, serial);
+  serial.shutdown(afon::shutdown_mode::drain);
 
-  taskstead::runtime parallel({.workers = 4, .queue_capacity = 8});
+  afon::runtime parallel({.workers = 4, .queue_capacity = 8});
   const auto parallel_result =
-      taskstead_logs::analyze_logs({directory.path()}, parallel);
-  parallel.shutdown(taskstead::shutdown_mode::drain);
+      afon_logs::analyze_logs({directory.path()}, parallel);
+  parallel.shutdown(afon::shutdown_mode::drain);
 
   REQUIRE(serial_result == parallel_result);
   REQUIRE(serial_result.files_processed == 3);
@@ -154,10 +154,10 @@ void recursive_and_explicit_inputs_are_deduplicated() {
   const auto log = directory.path() / "nested" / "access.log";
   write_file(log, record("GET", "/", 200, "1"));
 
-  taskstead::runtime runtime({.workers = 2, .queue_capacity = 2});
+  afon::runtime runtime({.workers = 2, .queue_capacity = 2});
   const auto result =
-      taskstead_logs::analyze_logs({directory.path(), log}, runtime);
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+      afon_logs::analyze_logs({directory.path(), log}, runtime);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   REQUIRE(result.files_processed == 1);
   REQUIRE(result.lines_total == 1);
@@ -167,12 +167,12 @@ void recursive_and_explicit_inputs_are_deduplicated() {
 void missing_inputs_are_reported() {
   temporary_directory directory;
   const auto missing = directory.path() / "missing.log";
-  taskstead::runtime runtime({.workers = 1, .queue_capacity = 1});
+  afon::runtime runtime({.workers = 1, .queue_capacity = 1});
 
-  require_throws<taskstead_logs::analysis_error>([&] {
-    static_cast<void>(taskstead_logs::analyze_logs({missing}, runtime));
+  require_throws<afon_logs::analysis_error>([&] {
+    static_cast<void>(afon_logs::analyze_logs({missing}, runtime));
   });
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 }
 
 void parses_options_and_rejects_invalid_arguments() {
@@ -183,30 +183,30 @@ void parses_options_and_rejects_invalid_arguments() {
       "one.log",
       "logs",
   };
-  const auto parsed = taskstead_logs::parse_arguments(valid);
+  const auto parsed = afon_logs::parse_arguments(valid);
   REQUIRE(parsed.workers == 3);
   REQUIRE(parsed.queue_capacity == 7);
   REQUIRE(parsed.inputs.size() == 2);
 
   const std::vector<std::string_view> help = {"--help"};
-  REQUIRE(taskstead_logs::parse_arguments(help).show_help);
+  REQUIRE(afon_logs::parse_arguments(help).show_help);
 
   const std::vector<std::string_view> invalid_workers = {
       "--workers",
       "0",
       "one.log",
   };
-  require_throws<taskstead_logs::usage_error>([&] {
-    static_cast<void>(taskstead_logs::parse_arguments(invalid_workers));
+  require_throws<afon_logs::usage_error>([&] {
+    static_cast<void>(afon_logs::parse_arguments(invalid_workers));
   });
 
   const std::vector<std::string_view> no_inputs;
-  require_throws<taskstead_logs::usage_error>(
-      [&] { static_cast<void>(taskstead_logs::parse_arguments(no_inputs)); });
+  require_throws<afon_logs::usage_error>(
+      [&] { static_cast<void>(afon_logs::parse_arguments(no_inputs)); });
 }
 
 void report_is_stable_and_lexically_ordered() {
-  taskstead_logs::analysis_result result{
+  afon_logs::analysis_result result{
       .files_processed = 2,
       .lines_total = 4,
       .valid_lines = 3,
@@ -217,7 +217,7 @@ void report_is_stable_and_lexically_ordered() {
   };
   std::ostringstream output;
 
-  taskstead_logs::write_report(result, output);
+  afon_logs::write_report(result, output);
 
   REQUIRE(output.str() ==
           "summary files=2 lines=4 valid=3 malformed=1 bytes=15\n"
@@ -240,8 +240,8 @@ void cli_runs_and_uses_distinct_error_codes() {
   std::ostringstream output;
   std::ostringstream error;
 
-  REQUIRE(taskstead_logs::run(arguments, output, error) ==
-          taskstead_logs::success_exit_code);
+  REQUIRE(afon_logs::run(arguments, output, error) ==
+          afon_logs::success_exit_code);
   REQUIRE(error.str().empty());
   REQUIRE(output.str().find(
               "summary files=1 lines=1 valid=1 malformed=0 bytes=10") !=
@@ -250,15 +250,15 @@ void cli_runs_and_uses_distinct_error_codes() {
   output.str("");
   error.str("");
   const std::vector<std::string_view> invalid = {"--bad"};
-  REQUIRE(taskstead_logs::run(invalid, output, error) ==
-          taskstead_logs::usage_error_exit_code);
+  REQUIRE(afon_logs::run(invalid, output, error) ==
+          afon_logs::usage_error_exit_code);
 
   output.str("");
   error.str("");
   const auto missing = (directory.path() / "missing").string();
   const std::vector<std::string_view> missing_arguments = {missing};
-  REQUIRE(taskstead_logs::run(missing_arguments, output, error) ==
-          taskstead_logs::analysis_error_exit_code);
+  REQUIRE(afon_logs::run(missing_arguments, output, error) ==
+          afon_logs::analysis_error_exit_code);
   REQUIRE(error.str().find("input does not exist") != std::string::npos);
 }
 

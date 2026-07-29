@@ -2,7 +2,7 @@
 
 ## Description
 Create a dependency-free library pipeline that finds byte-identical files
-under a directory using Taskstead for bounded parallel hashing. It provides a
+under a directory using Afon for bounded parallel hashing. It provides a
 practical example of parallel CPU and filesystem work without trusting hashes
 as final proof of equality.
 
@@ -15,7 +15,7 @@ avoid collision-based false positives.
 ## Technical Requirements
 1. Recursively discover regular files without following directory symlinks.
 2. Group files by byte size and hash only groups containing at least two files.
-3. Hash candidate files through `taskstead::runtime` and propagate read errors
+3. Hash candidate files through `afon::runtime` and propagate read errors
    with the affected path.
 4. Byte-compare matching hash candidates before reporting duplicates.
 5. Return duplicate groups and paths in deterministic lexical order.
@@ -23,7 +23,7 @@ avoid collision-based false positives.
    same-size differences, nested directories, and unreadable or missing input.
 
 ## Dependencies
-- Taskstead's C++20 runtime and standard filesystem library.
+- Afon's C++20 runtime and standard filesystem library.
 - A temporary-directory test fixture using only the standard library.
 
 ## Implementation Approach
@@ -57,7 +57,7 @@ avoid collision-based false positives.
    - Then it throws an error that identifies the affected path
 
 5. **Tests Are Dependency-Free**
-   - Given a normal Taskstead test build
+   - Given a normal Afon test build
    - When CTest runs
    - Then duplicate finder filesystem tests pass without network or
      third-party test libraries

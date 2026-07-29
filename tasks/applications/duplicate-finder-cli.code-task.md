@@ -1,9 +1,9 @@
 # Task: Ship the Duplicate Finder CLI
 
 ## Description
-Package the duplicate finder engine as `taskstead-dupes` with predictable
+Package the duplicate finder engine as `afon-dupes` with predictable
 configuration, output, and exit behavior. The executable should be useful
-directly and serve as a clear Taskstead integration example.
+directly and serve as a clear Afon integration example.
 
 ## Background
 A library pipeline alone does not demonstrate argument validation, runtime
@@ -21,7 +21,7 @@ the application suitable for shell automation.
 
 ## Dependencies
 - Completion of the duplicate finder engine task.
-- Existing Taskstead CMake target and README.
+- Existing Afon CMake target and README.
 
 ## Implementation Approach
 1. Keep argument parsing and report formatting independent from `main` so they
@@ -34,7 +34,7 @@ the application suitable for shell automation.
 
 1. **Configured Scan Works**
    - Given a directory with known duplicate groups
-   - When `taskstead-dupes --workers 2 --queue-capacity 8 <root>` runs
+   - When `afon-dupes --workers 2 --queue-capacity 8 <root>` runs
    - Then it prints stable groups and exits successfully
 
 2. **No Duplicates Is Successful**

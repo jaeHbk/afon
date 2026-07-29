@@ -1,8 +1,8 @@
-# Taskstead Development Guide
+# Afon Development Guide
 
 ## Scope
 
-Taskstead is a C++20 bounded task runtime. Keep the public interface focused on
+Afon is a C++20 bounded task runtime. Keep the public interface focused on
 task submission, structured scopes, bulk parallel operations, and lifecycle
 control. Queueing and worker strategies are implementation details.
 
@@ -23,7 +23,7 @@ Run the complete validation suite after behavioral changes:
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
-cmake --install build --prefix /tmp/taskstead-install
+cmake --install build --prefix /tmp/afon-install
 ```
 
 Concurrency changes must also pass the Debug test build. Run ThreadSanitizer

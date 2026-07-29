@@ -1,7 +1,7 @@
-# taskstead-logs
+# afon-logs
 
-`taskstead-logs` recursively discovers log files, parses each file in an
-independent Taskstead task, and deterministically merges local aggregates. It
+`afon-logs` recursively discovers log files, parses each file in an
+independent Afon task, and deterministically merges local aggregates. It
 reports response statuses, request endpoints, response bytes, and malformed
 line counts without shared mutation in the parsing hot path.
 
@@ -25,17 +25,17 @@ fields are counted as malformed.
 
 ## Build
 
-From the Taskstead repository root:
+From the Afon repository root:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target taskstead_logs_cli --parallel
+cmake --build build --target afon_logs_cli --parallel
 ```
 
 ## Use
 
 ```sh
-taskstead-logs [options] <file-or-directory>...
+afon-logs [options] <file-or-directory>...
 
 Options:
   --workers <count>         Worker threads (default: hardware)

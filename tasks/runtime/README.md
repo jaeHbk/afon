@@ -1,6 +1,6 @@
 # Runtime Improvement Backlog
 
-This backlog improves Taskstead's observability, memory behavior, resilience,
+This backlog improves Afon's observability, memory behavior, resilience,
 and performance evidence without exposing its queue or worker implementation.
 
 | ID | Priority | Status | Task | Outcome |

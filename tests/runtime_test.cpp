@@ -1,4 +1,4 @@
-#include "taskstead/runtime.hpp"
+#include "afon/runtime.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -51,7 +51,7 @@ void require_bounded_bulk_operation(BulkOperation&& bulk_operation) {
   constexpr std::size_t queue_capacity = 2;
   constexpr std::size_t window_size = worker_count + queue_capacity;
 
-  taskstead::runtime runtime({
+  afon::runtime runtime({
       .workers = worker_count,
       .queue_capacity = queue_capacity,
   });
@@ -93,14 +93,14 @@ void require_bounded_bulk_operation(BulkOperation&& bulk_operation) {
 
   release_first.set_value();
   operation.get();
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   REQUIRE(stayed_in_first_window);
   REQUIRE(started_count.load() == input.size());
 }
 
 void submits_values_void_and_move_only_callables() {
-  taskstead::runtime runtime({.workers = 2, .queue_capacity = 8});
+  afon::runtime runtime({.workers = 2, .queue_capacity = 8});
   std::atomic<bool> void_task_ran = false;
 
   auto value = runtime.submit([] { return 42; });
@@ -113,7 +113,7 @@ void submits_values_void_and_move_only_callables() {
   REQUIRE(void_task_ran.load());
   REQUIRE(move_only.get() == 9);
 
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
   const auto stats = runtime.stats();
   REQUIRE(stats.accepted == 3);
   REQUIRE(stats.completed == 3);
@@ -121,12 +121,12 @@ void submits_values_void_and_move_only_callables() {
 }
 
 void propagates_task_exceptions() {
-  taskstead::runtime runtime({.workers = 1, .queue_capacity = 4});
+  afon::runtime runtime({.workers = 1, .queue_capacity = 4});
   auto result =
       runtime.submit([]() -> int { throw std::domain_error("invalid work"); });
 
   require_throws<std::domain_error>([&] { static_cast<void>(result.get()); });
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   REQUIRE(runtime.stats().failed == 1);
 }
@@ -135,7 +135,7 @@ void accepts_concurrent_producers() {
   constexpr std::size_t producer_count = 8;
   constexpr std::size_t tasks_per_producer = 100;
 
-  taskstead::runtime runtime({.workers = 4, .queue_capacity = 32});
+  afon::runtime runtime({.workers = 4, .queue_capacity = 32});
   std::vector<std::vector<std::future<std::size_t>>> results(producer_count);
   std::vector<std::thread> producers;
 
@@ -162,7 +162,7 @@ void accepts_concurrent_producers() {
     }
   }
 
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   constexpr std::size_t task_count = producer_count * tasks_per_producer;
   REQUIRE(sum == (task_count - 1) * task_count / 2);
@@ -170,10 +170,10 @@ void accepts_concurrent_producers() {
 }
 
 void reject_policy_reports_overload() {
-  taskstead::runtime runtime({
+  afon::runtime runtime({
       .workers = 1,
       .queue_capacity = 1,
-      .admission = taskstead::admission_policy::reject,
+      .admission = afon::admission_policy::reject,
   });
 
   std::promise<void> started;
@@ -188,20 +188,20 @@ void reject_policy_reports_overload() {
   started_signal.wait();
 
   auto queued = runtime.submit([] { return 2; });
-  require_throws<taskstead::overload_error>(
+  require_throws<afon::overload_error>(
       [&] { static_cast<void>(runtime.submit([] { return 3; })); });
 
   release.set_value();
   running.get();
   REQUIRE(queued.get() == 2);
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 }
 
 void block_policy_applies_backpressure() {
-  taskstead::runtime runtime({
+  afon::runtime runtime({
       .workers = 1,
       .queue_capacity = 1,
-      .admission = taskstead::admission_policy::block,
+      .admission = afon::admission_policy::block,
   });
 
   std::promise<void> started;
@@ -229,14 +229,14 @@ void block_policy_applies_backpressure() {
   REQUIRE(admitted.get() == 3);
   REQUIRE(was_blocked);
 
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 }
 
 void timed_admission_accepts_capacity_before_deadline() {
-  taskstead::runtime runtime({
+  afon::runtime runtime({
       .workers = 1,
       .queue_capacity = 1,
-      .admission = taskstead::admission_policy::block,
+      .admission = afon::admission_policy::block,
   });
   std::promise<void> started;
   auto started_signal = started.get_future();
@@ -261,17 +261,17 @@ void timed_admission_accepts_capacity_before_deadline() {
   running.get();
   REQUIRE(queued.get() == 2);
   REQUIRE(admitted.get() == 3);
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   REQUIRE(waited_for_capacity);
   REQUIRE(runtime.stats().accepted == 3);
 }
 
 void timed_admission_expires_without_accepting_work() {
-  taskstead::runtime runtime({
+  afon::runtime runtime({
       .workers = 1,
       .queue_capacity = 1,
-      .admission = taskstead::admission_policy::block,
+      .admission = afon::admission_policy::block,
   });
   std::promise<void> started;
   auto started_signal = started.get_future();
@@ -291,7 +291,7 @@ void timed_admission_expires_without_accepting_work() {
       auto result = runtime.submit_for(30ms, [&] { timed_task_ran.store(true); });
       result.get();
       return false;
-    } catch (const taskstead::admission_timeout&) {
+    } catch (const afon::admission_timeout&) {
       return true;
     }
   });
@@ -302,7 +302,7 @@ void timed_admission_expires_without_accepting_work() {
   const bool timed_out = timed_submission.get();
   running.get();
   queued.get();
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   REQUIRE(completed_at_deadline);
   REQUIRE(timed_out);
@@ -311,10 +311,10 @@ void timed_admission_expires_without_accepting_work() {
 }
 
 void shutdown_interrupts_timed_admission() {
-  taskstead::runtime runtime({
+  afon::runtime runtime({
       .workers = 1,
       .queue_capacity = 1,
-      .admission = taskstead::admission_policy::block,
+      .admission = afon::admission_policy::block,
   });
   std::promise<void> started;
   auto started_signal = started.get_future();
@@ -324,7 +324,7 @@ void shutdown_interrupts_timed_admission() {
     while (!stop.stop_requested()) {
       std::this_thread::sleep_for(1ms);
     }
-    throw taskstead::task_cancelled{};
+    throw afon::task_cancelled{};
   });
   started_signal.wait();
   auto queued = runtime.submit([] {});
@@ -333,23 +333,23 @@ void shutdown_interrupts_timed_admission() {
     try {
       static_cast<void>(runtime.submit_for(5s, [] {}));
       return false;
-    } catch (const taskstead::runtime_stopped&) {
+    } catch (const afon::runtime_stopped&) {
       return true;
     }
   });
   const bool producer_waited =
       waiting_producer.wait_for(30ms) == std::future_status::timeout;
 
-  runtime.shutdown(taskstead::shutdown_mode::cancel_pending);
+  runtime.shutdown(afon::shutdown_mode::cancel_pending);
 
   REQUIRE(producer_waited);
   REQUIRE(waiting_producer.get());
-  require_throws<taskstead::task_cancelled>([&] { running.get(); });
-  require_throws<taskstead::task_cancelled>([&] { queued.get(); });
+  require_throws<afon::task_cancelled>([&] { running.get(); });
+  require_throws<afon::task_cancelled>([&] { queued.get(); });
 }
 
 void timed_nested_submission_executes_inline() {
-  taskstead::runtime runtime({.workers = 1, .queue_capacity = 1});
+  afon::runtime runtime({.workers = 1, .queue_capacity = 1});
 
   auto outer = runtime.submit([&] {
     auto inner = runtime.submit_for(0ns, [] { return 21; });
@@ -357,13 +357,13 @@ void timed_nested_submission_executes_inline() {
   });
 
   REQUIRE(outer.get() == 42);
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
   REQUIRE(runtime.stats().accepted == 2);
   REQUIRE(runtime.stats().peak_active == 2);
 }
 
 void absolute_admission_deadlines_are_enforced() {
-  taskstead::runtime runtime({.workers = 1, .queue_capacity = 1});
+  afon::runtime runtime({.workers = 1, .queue_capacity = 1});
 
   auto accepted = runtime.submit_until(
       std::chrono::steady_clock::now() + 1s, [] { return 42; });
@@ -373,20 +373,20 @@ void absolute_admission_deadlines_are_enforced() {
   try {
     static_cast<void>(runtime.submit_until(
         std::chrono::steady_clock::now() - 1ms, [] {}));
-  } catch (const taskstead::admission_timeout&) {
+  } catch (const afon::admission_timeout&) {
     timed_out = true;
   }
 
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
   REQUIRE(timed_out);
   REQUIRE(runtime.stats().accepted == 1);
 }
 
 void reject_policy_precedes_timed_waiting() {
-  taskstead::runtime runtime({
+  afon::runtime runtime({
       .workers = 1,
       .queue_capacity = 1,
-      .admission = taskstead::admission_policy::reject,
+      .admission = afon::admission_policy::reject,
   });
   std::promise<void> started;
   auto started_signal = started.get_future();
@@ -404,19 +404,19 @@ void reject_policy_precedes_timed_waiting() {
   try {
     static_cast<void>(runtime.submit_until(
         std::chrono::steady_clock::now() + 5s, [] {}));
-  } catch (const taskstead::overload_error&) {
+  } catch (const afon::overload_error&) {
     overloaded = true;
   }
 
   release.set_value();
   running.get();
   queued.get();
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
   REQUIRE(overloaded);
 }
 
 void cancel_pending_settles_all_futures() {
-  taskstead::runtime runtime({.workers = 1, .queue_capacity = 4});
+  afon::runtime runtime({.workers = 1, .queue_capacity = 4});
   std::promise<void> started;
   auto started_signal = started.get_future();
   std::atomic<bool> queued_task_ran = false;
@@ -426,39 +426,39 @@ void cancel_pending_settles_all_futures() {
     while (!stop.stop_requested()) {
       std::this_thread::sleep_for(1ms);
     }
-    throw taskstead::task_cancelled{};
+    throw afon::task_cancelled{};
   });
 
   started_signal.wait();
   auto queued_one = runtime.submit([&] { queued_task_ran.store(true); });
   auto queued_two = runtime.submit([&] { queued_task_ran.store(true); });
 
-  runtime.shutdown(taskstead::shutdown_mode::cancel_pending);
+  runtime.shutdown(afon::shutdown_mode::cancel_pending);
 
-  require_throws<taskstead::task_cancelled>([&] { running.get(); });
-  require_throws<taskstead::task_cancelled>([&] { queued_one.get(); });
-  require_throws<taskstead::task_cancelled>([&] { queued_two.get(); });
+  require_throws<afon::task_cancelled>([&] { running.get(); });
+  require_throws<afon::task_cancelled>([&] { queued_one.get(); });
+  require_throws<afon::task_cancelled>([&] { queued_two.get(); });
   REQUIRE(!queued_task_ran.load());
   REQUIRE(runtime.stats().cancelled == 3);
 }
 
 void drain_finishes_work_and_rejects_new_tasks() {
-  taskstead::runtime runtime({.workers = 2, .queue_capacity = 4});
+  afon::runtime runtime({.workers = 2, .queue_capacity = 4});
   auto first = runtime.submit([] { return 1; });
   auto second = runtime.submit([] { return 2; });
 
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   REQUIRE(first.get() == 1);
   REQUIRE(second.get() == 2);
-  require_throws<taskstead::runtime_stopped>(
+  require_throws<afon::runtime_stopped>(
       [&] { static_cast<void>(runtime.submit([] {})); });
 
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 }
 
 void nested_submission_executes_without_pool_deadlock() {
-  taskstead::runtime runtime({.workers = 1, .queue_capacity = 1});
+  afon::runtime runtime({.workers = 1, .queue_capacity = 1});
 
   auto outer = runtime.submit([&] {
     auto inner = runtime.submit([] { return 21; });
@@ -467,39 +467,39 @@ void nested_submission_executes_without_pool_deadlock() {
 
   REQUIRE(outer.wait_for(1s) == std::future_status::ready);
   REQUIRE(outer.get() == 42);
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
   REQUIRE(runtime.stats().completed == 2);
   REQUIRE(runtime.stats().peak_active == 2);
 }
 
 void structured_scope_joins_children() {
-  taskstead::runtime runtime({.workers = 2, .queue_capacity = 8});
+  afon::runtime runtime({.workers = 2, .queue_capacity = 8});
 
-  const auto result = runtime.run([](taskstead::scope& work) {
+  const auto result = runtime.run([](afon::scope& work) {
     auto left = work.spawn([] { return 20; });
     auto right = work.spawn([] { return 22; });
     return left.get() + right.get();
   });
 
   REQUIRE(result == 42);
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 }
 
 void scope_failure_cancels_siblings() {
-  taskstead::runtime runtime({.workers = 2, .queue_capacity = 8});
+  afon::runtime runtime({.workers = 2, .queue_capacity = 8});
   std::promise<void> sibling_started;
   auto sibling_started_signal = sibling_started.get_future().share();
   std::atomic<bool> sibling_observed_stop = false;
 
   require_throws<std::domain_error>([&] {
-    runtime.run([&](taskstead::scope& work) {
+    runtime.run([&](afon::scope& work) {
       auto sibling = work.spawn([&](std::stop_token stop) {
         sibling_started.set_value();
         while (!stop.stop_requested()) {
           std::this_thread::sleep_for(1ms);
         }
         sibling_observed_stop.store(true);
-        throw taskstead::task_cancelled{};
+        throw afon::task_cancelled{};
       });
 
       auto failing = work.spawn([&] {
@@ -513,11 +513,11 @@ void scope_failure_cancels_siblings() {
   });
 
   REQUIRE(sibling_observed_stop.load());
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 }
 
 void bulk_operations_preserve_order_and_join() {
-  taskstead::runtime runtime({.workers = 4, .queue_capacity = 8});
+  afon::runtime runtime({.workers = 4, .queue_capacity = 8});
   std::vector<int> input(20);
   std::iota(input.begin(), input.end(), 1);
 
@@ -535,11 +535,11 @@ void bulk_operations_preserve_order_and_join() {
   runtime.parallel_for_each(input, [&](int value) { sum.fetch_add(value); });
   REQUIRE(sum.load() == 210);
 
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 }
 
 void runtime_stats_record_high_water_marks() {
-  taskstead::runtime runtime({.workers = 3, .queue_capacity = 4});
+  afon::runtime runtime({.workers = 3, .queue_capacity = 4});
   std::vector<std::promise<void>> started(3);
   std::vector<std::future<void>> started_signals;
   for (auto& signal : started) {
@@ -569,7 +569,7 @@ void runtime_stats_record_high_water_marks() {
   }
   queued_one.get();
   queued_two.get();
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 
   const auto drained = runtime.stats();
   REQUIRE(saturated.active == 3);
@@ -583,7 +583,7 @@ void runtime_stats_record_high_water_marks() {
 }
 
 void bulk_operations_bound_in_flight_batches() {
-  require_bounded_bulk_operation([](taskstead::runtime& runtime,
+  require_bounded_bulk_operation([](afon::runtime& runtime,
                                     const std::vector<std::size_t>& input,
                                     auto&& gate) {
     const auto output = runtime.parallel_map(input, [&](std::size_t value) {
@@ -596,7 +596,7 @@ void bulk_operations_bound_in_flight_batches() {
     }
   });
 
-  require_bounded_bulk_operation([](taskstead::runtime& runtime,
+  require_bounded_bulk_operation([](afon::runtime& runtime,
                                     const std::vector<std::size_t>& input,
                                     auto&& gate) {
     runtime.parallel_for_each(input, [&](std::size_t value) { gate(value); });
@@ -605,21 +605,21 @@ void bulk_operations_bound_in_flight_batches() {
 
 void validates_configuration_and_reports_dimensions() {
   require_throws<std::invalid_argument>(
-      [] { taskstead::runtime invalid({.workers = 1, .queue_capacity = 0}); });
+      [] { afon::runtime invalid({.workers = 1, .queue_capacity = 0}); });
 
-  taskstead::runtime runtime({.workers = 3, .queue_capacity = 17});
+  afon::runtime runtime({.workers = 3, .queue_capacity = 17});
   REQUIRE(runtime.worker_count() == 3);
   REQUIRE(runtime.queue_capacity() == 17);
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
 }
 
 void shutdown_from_worker_is_rejected() {
-  taskstead::runtime runtime({.workers = 1, .queue_capacity = 2});
+  afon::runtime runtime({.workers = 1, .queue_capacity = 2});
   auto result =
-      runtime.submit([&] { runtime.shutdown(taskstead::shutdown_mode::drain); });
+      runtime.submit([&] { runtime.shutdown(afon::shutdown_mode::drain); });
 
-  require_throws<taskstead::shutdown_from_worker>([&] { result.get(); });
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  require_throws<afon::shutdown_from_worker>([&] { result.get(); });
+  runtime.shutdown(afon::shutdown_mode::drain);
 }
 
 struct test_case {

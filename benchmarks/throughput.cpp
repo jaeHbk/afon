@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "taskstead/runtime.hpp"
+#include "afon/runtime.hpp"
 
 namespace {
 
@@ -95,7 +95,7 @@ struct measurement {
 }
 
 [[nodiscard]] auto usage() -> std::string_view {
-  return "Usage: taskstead_throughput_benchmark [options]\n"
+  return "Usage: afon_throughput_benchmark [options]\n"
          "\n"
          "Options:\n"
          "  --tasks <count>       Tasks per observation (default: 256)\n"
@@ -218,10 +218,10 @@ template <class Function>
   });
 }
 
-[[nodiscard]] auto run_taskstead(workload selected, std::size_t tasks,
+[[nodiscard]] auto run_afon(workload selected, std::size_t tasks,
                                  std::size_t workers,
                                  std::size_t queue_capacity) -> measurement {
-  taskstead::runtime runtime({
+  afon::runtime runtime({
       .workers = workers,
       .queue_capacity = queue_capacity,
   });
@@ -242,7 +242,7 @@ template <class Function>
     return observed;
   });
 
-  runtime.shutdown(taskstead::shutdown_mode::drain);
+  runtime.shutdown(afon::shutdown_mode::drain);
   const auto stats = runtime.stats();
   result.peak_queued = stats.peak_queued;
   result.peak_active = stats.peak_active;
@@ -320,9 +320,9 @@ void run_benchmarks(const benchmark_options& options) {
     for (const auto workers : worker_counts) {
       for (const auto queue_capacity : queue_capacities) {
         run_configuration(
-            compiler, hardware_threads, selected, "taskstead", workers,
+            compiler, hardware_threads, selected, "afon", workers,
             queue_capacity, options, [&] {
-              return run_taskstead(selected, options.tasks, workers,
+              return run_afon(selected, options.tasks, workers,
                                    queue_capacity);
             });
       }

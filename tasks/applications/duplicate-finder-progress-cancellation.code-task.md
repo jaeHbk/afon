@@ -7,7 +7,7 @@ still joins accepted tasks and exits cleanly.
 
 ## Background
 The first duplicate finder version is batch-oriented. Large trees need progress
-feedback, and Ctrl-C should exercise Taskstead's stop-token contract instead of
+feedback, and Ctrl-C should exercise Afon's stop-token contract instead of
 terminating during active filesystem work.
 
 ## Technical Requirements
@@ -21,12 +21,12 @@ terminating during active filesystem work.
 
 ## Dependencies
 - Duplicate finder engine and CLI.
-- Existing Taskstead stop-token and structured scope behavior.
+- Existing Afon stop-token and structured scope behavior.
 
 ## Implementation Approach
 1. Introduce an engine progress callback and caller-provided stop token.
 2. Let the signal handler set only a signal-safe flag; poll it from normal
-   execution before requesting Taskstead cancellation.
+   execution before requesting Afon cancellation.
 3. Keep progress rendering separate from counters and scan logic.
 
 ## Acceptance Criteria

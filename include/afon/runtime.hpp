@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace taskstead {
+namespace afon {
 
 enum class admission_policy {
   block,
@@ -47,35 +47,35 @@ struct runtime_stats {
 
 class runtime_stopped : public std::runtime_error {
  public:
-  runtime_stopped() : std::runtime_error("taskstead runtime is stopped") {}
+  runtime_stopped() : std::runtime_error("afon runtime is stopped") {}
 };
 
 class overload_error : public std::runtime_error {
  public:
-  overload_error() : std::runtime_error("taskstead queue is full") {}
+  overload_error() : std::runtime_error("afon queue is full") {}
 };
 
 class admission_timeout : public std::runtime_error {
  public:
   admission_timeout()
-      : std::runtime_error("taskstead task admission timed out") {}
+      : std::runtime_error("afon task admission timed out") {}
 };
 
 class task_cancelled : public std::runtime_error {
  public:
-  task_cancelled() : std::runtime_error("taskstead task was cancelled") {}
+  task_cancelled() : std::runtime_error("afon task was cancelled") {}
 };
 
 class scope_closed : public std::logic_error {
  public:
-  scope_closed() : std::logic_error("taskstead scope is closed") {}
+  scope_closed() : std::logic_error("afon scope is closed") {}
 };
 
 class shutdown_from_worker : public std::logic_error {
  public:
   shutdown_from_worker()
       : std::logic_error(
-            "taskstead runtime cannot be shut down from one of its workers") {}
+            "afon runtime cannot be shut down from one of its workers") {}
 };
 
 namespace detail {
@@ -424,7 +424,7 @@ template <class F>
 decltype(auto) runtime::run(F&& body) {
   using body_type = std::decay_t<F>;
   static_assert(std::is_invocable_v<body_type&, scope&>,
-                "runtime::run expects a callable accepting taskstead::scope&");
+                "runtime::run expects a callable accepting afon::scope&");
 
   using result_type = std::invoke_result_t<body_type&, scope&>;
   static_assert(!std::is_reference_v<result_type>,
@@ -560,4 +560,4 @@ void runtime::parallel_for_each(Range&& input, Function&& function) {
   });
 }
 
-}  // namespace taskstead
+}  // namespace afon

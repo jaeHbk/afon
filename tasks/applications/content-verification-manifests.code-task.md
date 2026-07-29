@@ -2,7 +2,7 @@
 
 ## Description
 Add a tool that creates and verifies deterministic content manifests for a
-directory tree. This applies Taskstead to backup validation, artifact transfer,
+directory tree. This applies Afon to backup validation, artifact transfer,
 and reproducible integrity checks.
 
 ## Background
