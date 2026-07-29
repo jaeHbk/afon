@@ -45,6 +45,60 @@ void require_throws(Function&& function) {
   throw test_failure("expected exception was not thrown");
 }
 
+template <class BulkOperation>
+void require_bounded_bulk_operation(BulkOperation&& bulk_operation) {
+  constexpr std::size_t worker_count = 2;
+  constexpr std::size_t queue_capacity = 2;
+  constexpr std::size_t window_size = worker_count + queue_capacity;
+
+  taskstead::runtime runtime({
+      .workers = worker_count,
+      .queue_capacity = queue_capacity,
+  });
+  std::vector<std::size_t> input(window_size * 4);
+  std::iota(input.begin(), input.end(), 0);
+
+  std::promise<void> first_started;
+  auto first_started_signal = first_started.get_future();
+  std::promise<void> release_first;
+  auto release_first_signal = release_first.get_future().share();
+  std::atomic<std::size_t> started_count = 0;
+  std::promise<void> first_window_started;
+  auto first_window_started_signal = first_window_started.get_future();
+  std::promise<void> next_window_started;
+  auto next_window_started_signal = next_window_started.get_future();
+
+  auto operation = std::async(std::launch::async, [&] {
+    auto gate = [&](std::size_t value) {
+      const auto count = started_count.fetch_add(1) + 1;
+      if (count == window_size) {
+        first_window_started.set_value();
+      } else if (count == window_size + 1) {
+        next_window_started.set_value();
+      }
+
+      if (value == 0) {
+        first_started.set_value();
+        release_first_signal.wait();
+      }
+    };
+
+    std::forward<BulkOperation>(bulk_operation)(runtime, input, gate);
+  });
+
+  first_started_signal.wait();
+  first_window_started_signal.wait();
+  const bool stayed_in_first_window =
+      next_window_started_signal.wait_for(30ms) == std::future_status::timeout;
+
+  release_first.set_value();
+  operation.get();
+  runtime.shutdown(taskstead::shutdown_mode::drain);
+
+  REQUIRE(stayed_in_first_window);
+  REQUIRE(started_count.load() == input.size());
+}
+
 void submits_values_void_and_move_only_callables() {
   taskstead::runtime runtime({.workers = 2, .queue_capacity = 8});
   std::atomic<bool> void_task_ran = false;
@@ -178,6 +232,189 @@ void block_policy_applies_backpressure() {
   runtime.shutdown(taskstead::shutdown_mode::drain);
 }
 
+void timed_admission_accepts_capacity_before_deadline() {
+  taskstead::runtime runtime({
+      .workers = 1,
+      .queue_capacity = 1,
+      .admission = taskstead::admission_policy::block,
+  });
+  std::promise<void> started;
+  auto started_signal = started.get_future();
+  std::promise<void> release;
+  auto release_signal = release.get_future().share();
+
+  auto running = runtime.submit([&] {
+    started.set_value();
+    release_signal.wait();
+  });
+  started_signal.wait();
+  auto queued = runtime.submit([] { return 2; });
+
+  auto timed_submission = std::async(std::launch::async, [&] {
+    return runtime.submit_for(5s, [] { return 3; });
+  });
+  const bool waited_for_capacity =
+      timed_submission.wait_for(30ms) == std::future_status::timeout;
+
+  release.set_value();
+  auto admitted = timed_submission.get();
+  running.get();
+  REQUIRE(queued.get() == 2);
+  REQUIRE(admitted.get() == 3);
+  runtime.shutdown(taskstead::shutdown_mode::drain);
+
+  REQUIRE(waited_for_capacity);
+  REQUIRE(runtime.stats().accepted == 3);
+}
+
+void timed_admission_expires_without_accepting_work() {
+  taskstead::runtime runtime({
+      .workers = 1,
+      .queue_capacity = 1,
+      .admission = taskstead::admission_policy::block,
+  });
+  std::promise<void> started;
+  auto started_signal = started.get_future();
+  std::promise<void> release;
+  auto release_signal = release.get_future().share();
+  std::atomic<bool> timed_task_ran = false;
+
+  auto running = runtime.submit([&] {
+    started.set_value();
+    release_signal.wait();
+  });
+  started_signal.wait();
+  auto queued = runtime.submit([] {});
+
+  auto timed_submission = std::async(std::launch::async, [&] {
+    try {
+      auto result = runtime.submit_for(30ms, [&] { timed_task_ran.store(true); });
+      result.get();
+      return false;
+    } catch (const taskstead::admission_timeout&) {
+      return true;
+    }
+  });
+
+  const bool completed_at_deadline =
+      timed_submission.wait_for(1s) == std::future_status::ready;
+  release.set_value();
+  const bool timed_out = timed_submission.get();
+  running.get();
+  queued.get();
+  runtime.shutdown(taskstead::shutdown_mode::drain);
+
+  REQUIRE(completed_at_deadline);
+  REQUIRE(timed_out);
+  REQUIRE(!timed_task_ran.load());
+  REQUIRE(runtime.stats().accepted == 2);
+}
+
+void shutdown_interrupts_timed_admission() {
+  taskstead::runtime runtime({
+      .workers = 1,
+      .queue_capacity = 1,
+      .admission = taskstead::admission_policy::block,
+  });
+  std::promise<void> started;
+  auto started_signal = started.get_future();
+
+  auto running = runtime.submit([&](std::stop_token stop) {
+    started.set_value();
+    while (!stop.stop_requested()) {
+      std::this_thread::sleep_for(1ms);
+    }
+    throw taskstead::task_cancelled{};
+  });
+  started_signal.wait();
+  auto queued = runtime.submit([] {});
+
+  auto waiting_producer = std::async(std::launch::async, [&] {
+    try {
+      static_cast<void>(runtime.submit_for(5s, [] {}));
+      return false;
+    } catch (const taskstead::runtime_stopped&) {
+      return true;
+    }
+  });
+  const bool producer_waited =
+      waiting_producer.wait_for(30ms) == std::future_status::timeout;
+
+  runtime.shutdown(taskstead::shutdown_mode::cancel_pending);
+
+  REQUIRE(producer_waited);
+  REQUIRE(waiting_producer.get());
+  require_throws<taskstead::task_cancelled>([&] { running.get(); });
+  require_throws<taskstead::task_cancelled>([&] { queued.get(); });
+}
+
+void timed_nested_submission_executes_inline() {
+  taskstead::runtime runtime({.workers = 1, .queue_capacity = 1});
+
+  auto outer = runtime.submit([&] {
+    auto inner = runtime.submit_for(0ns, [] { return 21; });
+    return inner.get() * 2;
+  });
+
+  REQUIRE(outer.get() == 42);
+  runtime.shutdown(taskstead::shutdown_mode::drain);
+  REQUIRE(runtime.stats().accepted == 2);
+  REQUIRE(runtime.stats().peak_active == 2);
+}
+
+void absolute_admission_deadlines_are_enforced() {
+  taskstead::runtime runtime({.workers = 1, .queue_capacity = 1});
+
+  auto accepted = runtime.submit_until(
+      std::chrono::steady_clock::now() + 1s, [] { return 42; });
+  REQUIRE(accepted.get() == 42);
+
+  bool timed_out = false;
+  try {
+    static_cast<void>(runtime.submit_until(
+        std::chrono::steady_clock::now() - 1ms, [] {}));
+  } catch (const taskstead::admission_timeout&) {
+    timed_out = true;
+  }
+
+  runtime.shutdown(taskstead::shutdown_mode::drain);
+  REQUIRE(timed_out);
+  REQUIRE(runtime.stats().accepted == 1);
+}
+
+void reject_policy_precedes_timed_waiting() {
+  taskstead::runtime runtime({
+      .workers = 1,
+      .queue_capacity = 1,
+      .admission = taskstead::admission_policy::reject,
+  });
+  std::promise<void> started;
+  auto started_signal = started.get_future();
+  std::promise<void> release;
+  auto release_signal = release.get_future().share();
+
+  auto running = runtime.submit([&] {
+    started.set_value();
+    release_signal.wait();
+  });
+  started_signal.wait();
+  auto queued = runtime.submit([] {});
+
+  bool overloaded = false;
+  try {
+    static_cast<void>(runtime.submit_until(
+        std::chrono::steady_clock::now() + 5s, [] {}));
+  } catch (const taskstead::overload_error&) {
+    overloaded = true;
+  }
+
+  release.set_value();
+  running.get();
+  queued.get();
+  runtime.shutdown(taskstead::shutdown_mode::drain);
+  REQUIRE(overloaded);
+}
+
 void cancel_pending_settles_all_futures() {
   taskstead::runtime runtime({.workers = 1, .queue_capacity = 4});
   std::promise<void> started;
@@ -232,6 +469,7 @@ void nested_submission_executes_without_pool_deadlock() {
   REQUIRE(outer.get() == 42);
   runtime.shutdown(taskstead::shutdown_mode::drain);
   REQUIRE(runtime.stats().completed == 2);
+  REQUIRE(runtime.stats().peak_active == 2);
 }
 
 void structured_scope_joins_children() {
@@ -300,6 +538,71 @@ void bulk_operations_preserve_order_and_join() {
   runtime.shutdown(taskstead::shutdown_mode::drain);
 }
 
+void runtime_stats_record_high_water_marks() {
+  taskstead::runtime runtime({.workers = 3, .queue_capacity = 4});
+  std::vector<std::promise<void>> started(3);
+  std::vector<std::future<void>> started_signals;
+  for (auto& signal : started) {
+    started_signals.push_back(signal.get_future());
+  }
+
+  std::promise<void> release;
+  auto release_signal = release.get_future().share();
+  std::vector<std::future<void>> running;
+
+  for (std::size_t index = 0; index < 3; ++index) {
+    running.push_back(runtime.submit([&, index] {
+      started[index].set_value();
+      release_signal.wait();
+    }));
+    started_signals[index].wait();
+  }
+
+  auto queued_one = runtime.submit([] {});
+  auto queued_two = runtime.submit([] {});
+
+  const auto saturated = runtime.stats();
+
+  release.set_value();
+  for (auto& result : running) {
+    result.get();
+  }
+  queued_one.get();
+  queued_two.get();
+  runtime.shutdown(taskstead::shutdown_mode::drain);
+
+  const auto drained = runtime.stats();
+  REQUIRE(saturated.active == 3);
+  REQUIRE(saturated.queued == 2);
+  REQUIRE(saturated.peak_active == 3);
+  REQUIRE(saturated.peak_queued == 2);
+  REQUIRE(drained.active == 0);
+  REQUIRE(drained.queued == 0);
+  REQUIRE(drained.peak_active == 3);
+  REQUIRE(drained.peak_queued == 2);
+}
+
+void bulk_operations_bound_in_flight_batches() {
+  require_bounded_bulk_operation([](taskstead::runtime& runtime,
+                                    const std::vector<std::size_t>& input,
+                                    auto&& gate) {
+    const auto output = runtime.parallel_map(input, [&](std::size_t value) {
+      gate(value);
+      return value * 2;
+    });
+    REQUIRE(output.size() == input.size());
+    for (std::size_t index = 0; index < input.size(); ++index) {
+      REQUIRE(output[index] == input[index] * 2);
+    }
+  });
+
+  require_bounded_bulk_operation([](taskstead::runtime& runtime,
+                                    const std::vector<std::size_t>& input,
+                                    auto&& gate) {
+    runtime.parallel_for_each(input, [&](std::size_t value) { gate(value); });
+  });
+}
+
 void validates_configuration_and_reports_dimensions() {
   require_throws<std::invalid_argument>(
       [] { taskstead::runtime invalid({.workers = 1, .queue_capacity = 0}); });
@@ -334,6 +637,18 @@ int main() {
       {"accepts concurrent producers", accepts_concurrent_producers},
       {"reject policy reports overload", reject_policy_reports_overload},
       {"block policy applies backpressure", block_policy_applies_backpressure},
+      {"timed admission accepts capacity before deadline",
+       timed_admission_accepts_capacity_before_deadline},
+      {"timed admission expires without accepting work",
+       timed_admission_expires_without_accepting_work},
+      {"shutdown interrupts timed admission",
+       shutdown_interrupts_timed_admission},
+      {"timed nested submission executes inline",
+       timed_nested_submission_executes_inline},
+      {"absolute admission deadlines are enforced",
+       absolute_admission_deadlines_are_enforced},
+      {"reject policy precedes timed waiting",
+       reject_policy_precedes_timed_waiting},
       {"cancel pending settles all futures", cancel_pending_settles_all_futures},
       {"drain finishes work and rejects new tasks",
        drain_finishes_work_and_rejects_new_tasks},
@@ -343,6 +658,10 @@ int main() {
       {"scope failure cancels siblings", scope_failure_cancels_siblings},
       {"bulk operations preserve order and join",
        bulk_operations_preserve_order_and_join},
+      {"runtime stats record high-water marks",
+       runtime_stats_record_high_water_marks},
+      {"bulk operations bound in-flight batches",
+       bulk_operations_bound_in_flight_batches},
       {"validates configuration and reports dimensions",
        validates_configuration_and_reports_dimensions},
       {"shutdown from worker is rejected", shutdown_from_worker_is_rejected},
