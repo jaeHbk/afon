@@ -113,6 +113,27 @@ cmake --build build-bench --parallel
 ./build-bench/taskstead_throughput_benchmark
 ```
 
+## Practical Applications
+
+[`taskstead-dupes`](apps/dupes/README.md) is a complete duplicate-file finder
+built on Taskstead. It recursively discovers files, filters candidates by size,
+hashes candidates in parallel, and verifies matching hashes byte for byte.
+
+[`taskstead-logs`](apps/logs/README.md) processes Common Log Format files in
+parallel and deterministically merges status, endpoint, byte, and malformed-line
+aggregates.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target taskstead_dupes_cli --parallel
+./build/apps/dupes/taskstead-dupes --workers 4 --queue-capacity 64 /data
+
+cmake --build build --target taskstead_logs_cli --parallel
+./build/apps/logs/taskstead-logs --workers 4 /var/log/httpd
+```
+
+Set `TASKSTEAD_BUILD_APPLICATIONS=OFF` to omit reference application targets.
+
 Install and consume through CMake:
 
 ```sh
