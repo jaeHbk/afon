@@ -95,6 +95,47 @@ endif()
 if(AFON_BUILD_APPLICATIONS)
   add_subdirectory(apps/dupes)
   add_subdirectory(apps/logs)
+  add_subdirectory(apps/manifest)
+endif()
+
+if(AFON_BUILD_BENCHMARKS AND AFON_BUILD_APPLICATIONS)
+  add_executable(afon_application_benchmark benchmarks/applications.cpp)
+  target_link_libraries(
+    afon_application_benchmark
+    PRIVATE
+      afon_dupes_support
+      afon_logs_support
+  )
+  set_target_properties(
+    afon_application_benchmark
+    PROPERTIES CXX_EXTENSIONS OFF
+  )
+
+  if(MSVC)
+    target_compile_options(
+      afon_application_benchmark
+      PRIVATE /W4 /permissive-
+    )
+  else()
+    target_compile_options(
+      afon_application_benchmark
+      PRIVATE -Wall -Wextra -Wpedantic
+    )
+  endif()
+
+  if(AFON_BUILD_TESTS)
+    add_test(
+      NAME afon_application_benchmark_smoke
+      COMMAND
+        afon_application_benchmark
+        --files 8
+        --small-bytes 64
+        --large-bytes 512
+        --iterations 1
+        --workers 1
+        --queue-capacities 2
+    )
+  endif()
 endif()
 
 configure_package_config_file(
