@@ -128,6 +128,7 @@ struct detail::scope_state::impl {
   bool accepting = true;
   bool settled = false;
   bool deadline_expired = false;
+  std::optional<std::chrono::steady_clock::time_point> deadline;
   std::stop_source stop_source;
   std::exception_ptr first_error;
   std::exception_ptr first_failure;
@@ -185,6 +186,12 @@ void detail::scope_state::finish(task_outcome outcome,
 
 void detail::scope_state::request_stop() noexcept { impl_->stop_source.request_stop(); }
 
+void detail::scope_state::set_deadline(
+    std::chrono::steady_clock::time_point deadline) noexcept {
+  std::lock_guard lock(impl_->mutex);
+  impl_->deadline = deadline;
+}
+
 void detail::scope_state::expire_deadline() noexcept {
   bool request_stop = false;
   {
@@ -212,6 +219,10 @@ void detail::scope_state::close_and_wait() {
     std::unique_lock lock(impl_->mutex);
     impl_->accepting = false;
     impl_->finished.wait(lock, [this] { return impl_->pending == 0; });
+    if (!impl_->deadline_expired && impl_->deadline &&
+        std::chrono::steady_clock::now() >= *impl_->deadline) {
+      impl_->deadline_expired = true;
+    }
     impl_->settled = true;
     deadline_expired = impl_->deadline_expired;
     error = deadline_expired && impl_->first_failure
@@ -245,6 +256,7 @@ struct detail::scope_deadline::impl {
   impl(std::shared_ptr<scope_state> requested_state,
        std::chrono::steady_clock::time_point deadline)
       : state(std::move(requested_state)) {
+    state->set_deadline(deadline);
     if (std::chrono::steady_clock::now() >= deadline) {
       state->expire_deadline();
       return;

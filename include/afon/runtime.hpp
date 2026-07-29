@@ -213,6 +213,8 @@ class scope_state {
   void abort_submission() noexcept;
   void finish(task_outcome outcome, std::exception_ptr error) noexcept;
   void request_stop() noexcept;
+  void set_deadline(
+      std::chrono::steady_clock::time_point deadline) noexcept;
   void expire_deadline() noexcept;
   [[nodiscard]] auto token() const noexcept -> std::stop_token;
   void close_and_wait();
