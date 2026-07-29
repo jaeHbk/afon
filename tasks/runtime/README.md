@@ -10,7 +10,7 @@ and performance evidence without exposing its queue or worker implementation.
 | RUN-003 | P0 | Completed | [Linux sanitizer CI](linux-sanitizer-ci.code-task.md) | Continuously check memory and concurrency safety. |
 | RUN-004 | P1 | Completed | [Timed task admission](timed-task-admission.code-task.md) | Bound how long producers wait for queue capacity. |
 | RUN-005 | P1 | Completed | [Comparative runtime benchmarks](comparative-runtime-benchmarks.code-task.md) | Quantify overhead and saturation behavior. |
-| RUN-006 | P2 | Planned | [Structured scope deadlines](structured-scope-deadlines.code-task.md) | Add cooperative time budgets to task groups. |
+| RUN-006 | P2 | Completed | [Structured scope deadlines](structured-scope-deadlines.code-task.md) | Add cooperative time budgets to task groups. |
 
 Tasks are ordered by dependency and user value. A task is complete only when
 its acceptance criteria and validation commands pass.
