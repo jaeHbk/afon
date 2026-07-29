@@ -516,6 +516,154 @@ void scope_failure_cancels_siblings() {
   runtime.shutdown(afon::shutdown_mode::drain);
 }
 
+void scope_deadline_requests_stop() {
+  afon::runtime runtime({.workers = 1, .queue_capacity = 2});
+  std::promise<void> child_started;
+  auto child_started_signal = child_started.get_future();
+  std::atomic<bool> stop_observed = false;
+
+  require_throws<afon::scope_deadline_exceeded>([&] {
+    runtime.run_until(std::chrono::steady_clock::now() + 20ms,
+                      [&](afon::scope& work) {
+      auto child = work.spawn([&](std::stop_token stop) {
+        child_started.set_value();
+        while (!stop.stop_requested()) {
+          std::this_thread::yield();
+        }
+        stop_observed.store(true);
+        throw afon::task_cancelled{};
+      });
+      child_started_signal.wait();
+      static_cast<void>(child);
+    });
+  });
+
+  REQUIRE(stop_observed.load());
+  runtime.shutdown(afon::shutdown_mode::drain);
+}
+
+void scope_deadline_allows_fast_work() {
+  afon::runtime runtime({.workers = 2, .queue_capacity = 4});
+
+  const auto result = runtime.run_until(
+      std::chrono::steady_clock::now() + 1s, [](afon::scope& work) {
+        auto left = work.spawn([] { return 20; });
+        auto right = work.spawn([] { return 22; });
+        return left.get() + right.get();
+      });
+
+  REQUIRE(result == 42);
+  runtime.shutdown(afon::shutdown_mode::drain);
+}
+
+void expired_scope_deadline_stops_before_body_runs() {
+  afon::runtime runtime({.workers = 1, .queue_capacity = 1});
+  bool body_observed_stop = false;
+
+  require_throws<afon::scope_deadline_exceeded>([&] {
+    runtime.run_until(std::chrono::steady_clock::now(),
+                      [&](afon::scope& work) {
+      body_observed_stop = work.stop_token().stop_requested();
+    });
+  });
+
+  REQUIRE(body_observed_stop);
+  REQUIRE(runtime.stats().accepted == 0);
+  runtime.shutdown(afon::shutdown_mode::drain);
+}
+
+void scope_deadline_joins_cancelled_children() {
+  afon::runtime runtime({.workers = 1, .queue_capacity = 2});
+  std::promise<void> stop_observed;
+  auto stop_observed_signal = stop_observed.get_future();
+  std::promise<void> release_cleanup;
+  auto release_cleanup_signal = release_cleanup.get_future().share();
+
+  auto operation = std::async(std::launch::async, [&] {
+    runtime.run_until(std::chrono::steady_clock::now() + 20ms,
+                      [&](afon::scope& work) {
+      auto child = work.spawn([&](std::stop_token stop) {
+        while (!stop.stop_requested()) {
+          std::this_thread::yield();
+        }
+        stop_observed.set_value();
+        release_cleanup_signal.wait();
+        throw afon::task_cancelled{};
+      });
+      static_cast<void>(child);
+    });
+  });
+
+  const bool observed =
+      stop_observed_signal.wait_for(2s) == std::future_status::ready;
+  const bool remained_joined =
+      observed && operation.wait_for(30ms) == std::future_status::timeout;
+  release_cleanup.set_value();
+
+  bool reported_deadline = false;
+  try {
+    operation.get();
+  } catch (const afon::scope_deadline_exceeded&) {
+    reported_deadline = true;
+  }
+
+  REQUIRE(observed);
+  REQUIRE(remained_joined);
+  REQUIRE(reported_deadline);
+  runtime.shutdown(afon::shutdown_mode::drain);
+}
+
+void child_failure_precedes_scope_deadline() {
+  afon::runtime runtime({.workers = 1, .queue_capacity = 2});
+  std::promise<void> child_started;
+  auto child_started_signal = child_started.get_future();
+
+  require_throws<std::domain_error>([&] {
+    runtime.run_until(std::chrono::steady_clock::now() + 20ms,
+                      [&](afon::scope& work) {
+      auto child = work.spawn([&](std::stop_token stop) {
+        child_started.set_value();
+        while (!stop.stop_requested()) {
+          std::this_thread::yield();
+        }
+        throw std::domain_error("child failed during cancellation");
+      });
+      child_started_signal.wait();
+      static_cast<void>(child);
+    });
+  });
+
+  runtime.shutdown(afon::shutdown_mode::drain);
+}
+
+void body_failure_precedes_child_failure_and_scope_deadline() {
+  afon::runtime runtime({.workers = 1, .queue_capacity = 2});
+  std::promise<void> child_observed_stop;
+  auto child_observed_stop_signal = child_observed_stop.get_future();
+
+  require_throws<std::invalid_argument>([&] {
+    runtime.run_until(std::chrono::steady_clock::now() + 20ms,
+                      [&](afon::scope& work) {
+      auto child = work.spawn([&](std::stop_token stop) {
+        while (!stop.stop_requested()) {
+          std::this_thread::yield();
+        }
+        child_observed_stop.set_value();
+        throw std::domain_error("child failed during cancellation");
+      });
+      static_cast<void>(child);
+
+      if (child_observed_stop_signal.wait_for(2s) !=
+          std::future_status::ready) {
+        throw std::runtime_error("child did not observe deadline");
+      }
+      throw std::invalid_argument("body failed");
+    });
+  });
+
+  runtime.shutdown(afon::shutdown_mode::drain);
+}
+
 void bulk_operations_preserve_order_and_join() {
   afon::runtime runtime({.workers = 4, .queue_capacity = 8});
   std::vector<int> input(20);
@@ -656,6 +804,16 @@ int main() {
        nested_submission_executes_without_pool_deadlock},
       {"structured scope joins children", structured_scope_joins_children},
       {"scope failure cancels siblings", scope_failure_cancels_siblings},
+      {"scope deadline requests stop", scope_deadline_requests_stop},
+      {"scope deadline allows fast work", scope_deadline_allows_fast_work},
+      {"expired scope deadline stops before body runs",
+       expired_scope_deadline_stops_before_body_runs},
+      {"scope deadline joins cancelled children",
+       scope_deadline_joins_cancelled_children},
+      {"child failure precedes scope deadline",
+       child_failure_precedes_scope_deadline},
+      {"body failure precedes child failure and scope deadline",
+       body_failure_precedes_child_failure_and_scope_deadline},
       {"bulk operations preserve order and join",
        bulk_operations_preserve_order_and_join},
       {"runtime stats record high-water marks",

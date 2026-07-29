@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <deque>
 #include <limits>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -18,6 +21,102 @@ enum class lifecycle {
   stopped,
 };
 
+using deadline_key =
+    std::pair<std::chrono::steady_clock::time_point, std::uint64_t>;
+
+class deadline_scheduler {
+ public:
+  deadline_scheduler() : worker_([this] { run(); }) {}
+
+  ~deadline_scheduler() {
+    {
+      std::lock_guard lock(mutex_);
+      stopping_ = true;
+      ++revision_;
+    }
+    changed_.notify_all();
+    worker_.join();
+  }
+
+  deadline_scheduler(const deadline_scheduler&) = delete;
+  auto operator=(const deadline_scheduler&) -> deadline_scheduler& = delete;
+
+  static auto instance() -> deadline_scheduler& {
+    static deadline_scheduler scheduler;
+    return scheduler;
+  }
+
+  [[nodiscard]] auto schedule(
+      std::weak_ptr<afon::detail::scope_state> state,
+      std::chrono::steady_clock::time_point deadline) -> deadline_key {
+    std::lock_guard lock(mutex_);
+    const deadline_key key{deadline, next_sequence_++};
+    deadlines_.emplace(key, std::move(state));
+    ++revision_;
+    changed_.notify_all();
+    return key;
+  }
+
+  void cancel(const deadline_key& key) noexcept {
+    {
+      std::lock_guard lock(mutex_);
+      if (deadlines_.erase(key) == 0) {
+        return;
+      }
+      ++revision_;
+    }
+    changed_.notify_all();
+  }
+
+ private:
+  void run() noexcept {
+    std::unique_lock lock(mutex_);
+
+    while (!stopping_) {
+      if (deadlines_.empty()) {
+        changed_.wait(lock, [this] {
+          return stopping_ || !deadlines_.empty();
+        });
+        continue;
+      }
+
+      const auto next_deadline = deadlines_.begin()->first.first;
+      const auto observed_revision = revision_;
+      const bool schedule_changed = changed_.wait_until(
+          lock, next_deadline, [this, observed_revision] {
+            return stopping_ || revision_ != observed_revision;
+          });
+      if (schedule_changed) {
+        continue;
+      }
+
+      const auto now = std::chrono::steady_clock::now();
+      std::vector<std::weak_ptr<afon::detail::scope_state>> expired;
+      while (!deadlines_.empty() &&
+             deadlines_.begin()->first.first <= now) {
+        expired.push_back(std::move(deadlines_.begin()->second));
+        deadlines_.erase(deadlines_.begin());
+      }
+
+      lock.unlock();
+      for (auto& weak_state : expired) {
+        if (auto state = weak_state.lock()) {
+          state->expire_deadline();
+        }
+      }
+      lock.lock();
+    }
+  }
+
+  std::mutex mutex_;
+  std::condition_variable changed_;
+  std::map<deadline_key, std::weak_ptr<afon::detail::scope_state>> deadlines_;
+  std::uint64_t next_sequence_ = 0;
+  std::uint64_t revision_ = 0;
+  bool stopping_ = false;
+  std::thread worker_;
+};
+
 }  // namespace
 
 namespace afon {
@@ -27,8 +126,11 @@ struct detail::scope_state::impl {
   std::condition_variable finished;
   std::size_t pending = 0;
   bool accepting = true;
+  bool settled = false;
+  bool deadline_expired = false;
   std::stop_source stop_source;
   std::exception_ptr first_error;
+  std::exception_ptr first_failure;
 };
 
 detail::scope_state::scope_state() : impl_(std::make_unique<impl>()) {}
@@ -60,9 +162,13 @@ void detail::scope_state::finish(task_outcome outcome,
   {
     std::lock_guard lock(impl_->mutex);
 
+    if (outcome == task_outcome::failed && !impl_->first_failure) {
+      impl_->first_failure =
+          error ? error : std::make_exception_ptr(task_cancelled{});
+    }
     if (outcome != task_outcome::completed && !impl_->first_error) {
       impl_->first_error =
-          error ? std::move(error) : std::make_exception_ptr(task_cancelled{});
+          error ? error : std::make_exception_ptr(task_cancelled{});
     }
 
     request_stop = outcome != task_outcome::completed;
@@ -79,20 +185,50 @@ void detail::scope_state::finish(task_outcome outcome,
 
 void detail::scope_state::request_stop() noexcept { impl_->stop_source.request_stop(); }
 
+void detail::scope_state::expire_deadline() noexcept {
+  bool request_stop = false;
+  {
+    std::lock_guard lock(impl_->mutex);
+    if (!impl_->settled && !impl_->deadline_expired) {
+      impl_->deadline_expired = true;
+      request_stop = true;
+    }
+  }
+
+  if (request_stop) {
+    impl_->stop_source.request_stop();
+  }
+}
+
 auto detail::scope_state::token() const noexcept -> std::stop_token {
   return impl_->stop_source.get_token();
 }
 
 void detail::scope_state::close_and_wait() {
   std::exception_ptr error;
+  bool deadline_expired = false;
 
   {
     std::unique_lock lock(impl_->mutex);
     impl_->accepting = false;
     impl_->finished.wait(lock, [this] { return impl_->pending == 0; });
-    error = impl_->first_error;
+    impl_->settled = true;
+    deadline_expired = impl_->deadline_expired;
+    error = deadline_expired && impl_->first_failure
+                ? impl_->first_failure
+                : impl_->first_error;
   }
 
+  if (deadline_expired && !error) {
+    throw scope_deadline_exceeded{};
+  }
+  if (deadline_expired && error) {
+    try {
+      std::rethrow_exception(error);
+    } catch (const task_cancelled&) {
+      throw scope_deadline_exceeded{};
+    }
+  }
   if (error) {
     std::rethrow_exception(error);
   }
@@ -104,6 +240,37 @@ void detail::scope_state::close_and_wait_noexcept() noexcept {
   } catch (...) {
   }
 }
+
+struct detail::scope_deadline::impl {
+  impl(std::shared_ptr<scope_state> requested_state,
+       std::chrono::steady_clock::time_point deadline)
+      : state(std::move(requested_state)) {
+    if (std::chrono::steady_clock::now() >= deadline) {
+      state->expire_deadline();
+      return;
+    }
+
+    scheduler = &deadline_scheduler::instance();
+    ticket = scheduler->schedule(state, deadline);
+  }
+
+  ~impl() {
+    if (ticket) {
+      scheduler->cancel(*ticket);
+    }
+  }
+
+  std::shared_ptr<scope_state> state;
+  deadline_scheduler* scheduler = nullptr;
+  std::optional<deadline_key> ticket;
+};
+
+detail::scope_deadline::scope_deadline(
+    std::shared_ptr<scope_state> state,
+    std::chrono::steady_clock::time_point deadline)
+    : impl_(std::make_unique<impl>(std::move(state), deadline)) {}
+
+detail::scope_deadline::~scope_deadline() = default;
 
 struct runtime::impl {
   explicit impl(runtime_options requested)

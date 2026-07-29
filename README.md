@@ -69,6 +69,24 @@ auto page = runtime.run([](afon::scope& work) {
 If a child fails, the scope requests cancellation for its siblings, waits for
 all children to settle, and rethrows the first child error.
 
+Related work can share an absolute steady-clock deadline:
+
+```cpp
+auto result = runtime.run_until(deadline, [](afon::scope& work) {
+    auto first = work.spawn(load_first);
+    auto second = work.spawn(load_second);
+    return combine(first.get(), second.get());
+});
+```
+
+When the deadline expires, the scope requests cooperative stop, joins every
+accepted child, then throws `afon::scope_deadline_exceeded`. A callable that
+ignores its stop token can therefore delay the return. Error precedence is
+stable: a body error wins over a child failure, a child failure wins over
+deadline expiration, and deadline expiration wins over child cancellation.
+All timed scopes share one timer scheduler rather than creating a timer thread
+for each scope or runtime.
+
 For uniform collections:
 
 ```cpp

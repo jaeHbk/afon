@@ -71,6 +71,12 @@ class scope_closed : public std::logic_error {
   scope_closed() : std::logic_error("afon scope is closed") {}
 };
 
+class scope_deadline_exceeded : public std::runtime_error {
+ public:
+  scope_deadline_exceeded()
+      : std::runtime_error("afon scope deadline expired") {}
+};
+
 class shutdown_from_worker : public std::logic_error {
  public:
   shutdown_from_worker()
@@ -207,9 +213,24 @@ class scope_state {
   void abort_submission() noexcept;
   void finish(task_outcome outcome, std::exception_ptr error) noexcept;
   void request_stop() noexcept;
+  void expire_deadline() noexcept;
   [[nodiscard]] auto token() const noexcept -> std::stop_token;
   void close_and_wait();
   void close_and_wait_noexcept() noexcept;
+
+ private:
+  struct impl;
+  std::unique_ptr<impl> impl_;
+};
+
+class scope_deadline {
+ public:
+  scope_deadline(std::shared_ptr<scope_state> state,
+                 std::chrono::steady_clock::time_point deadline);
+  ~scope_deadline();
+
+  scope_deadline(const scope_deadline&) = delete;
+  auto operator=(const scope_deadline&) -> scope_deadline& = delete;
 
  private:
   struct impl;
@@ -268,6 +289,10 @@ class runtime final {
   template <class F>
   decltype(auto) run(F&& body);
 
+  template <class F>
+  decltype(auto) run_until(std::chrono::steady_clock::time_point deadline,
+                           F&& body);
+
   template <std::ranges::input_range Range, class Mapper>
   [[nodiscard]] auto parallel_map(Range&& input, Mapper&& mapper);
 
@@ -302,6 +327,9 @@ class runtime final {
   void enqueue_until(std::unique_ptr<detail::task_base> task,
                      std::chrono::steady_clock::time_point deadline);
   [[nodiscard]] auto bulk_window_size() const noexcept -> std::size_t;
+
+  template <class F>
+  decltype(auto) run_scope(scope& work, F&& body);
 
   std::unique_ptr<impl> impl_;
 };
@@ -422,16 +450,29 @@ auto scope::spawn(F&& function) {
 
 template <class F>
 decltype(auto) runtime::run(F&& body) {
+  scope work(*this);
+  return run_scope(work, std::forward<F>(body));
+}
+
+template <class F>
+decltype(auto) runtime::run_until(
+    std::chrono::steady_clock::time_point deadline, F&& body) {
+  scope work(*this);
+  detail::scope_deadline deadline_timer(work.state_, deadline);
+  return run_scope(work, std::forward<F>(body));
+}
+
+template <class F>
+decltype(auto) runtime::run_scope(scope& work, F&& body) {
   using body_type = std::decay_t<F>;
   static_assert(std::is_invocable_v<body_type&, scope&>,
-                "runtime::run expects a callable accepting afon::scope&");
+                "scoped execution expects a callable accepting afon::scope&");
 
   using result_type = std::invoke_result_t<body_type&, scope&>;
   static_assert(!std::is_reference_v<result_type>,
-                "runtime::run bodies must return void or an owned value");
+                "scoped execution bodies must return void or an owned value");
 
   body_type callable(std::forward<F>(body));
-  scope work(*this);
 
   if constexpr (std::is_void_v<result_type>) {
     try {
