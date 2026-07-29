@@ -138,6 +138,7 @@ Optional targets:
 cmake -S . -B build-bench -DAFON_BUILD_BENCHMARKS=ON
 cmake --build build-bench --parallel
 ./build-bench/afon_throughput_benchmark > results.csv
+./build-bench/afon_application_benchmark > application-results.csv
 ```
 
 The benchmark performs one warm-up and three measured iterations by default.
@@ -156,6 +157,21 @@ storage effects. Compare repeated runs on an otherwise idle machine with the
 same build and environment; do not treat values from different machines as a
 runtime regression threshold.
 
+The application benchmark generates deterministic duplicate-file and log
+datasets from an explicit seed. It covers small files, large files,
+mostly-unique content, and duplicate-heavy content across configurable worker
+and queue dimensions. Before timing, it regenerates every selected dataset and
+checks the trees byte for byte. Each timed application result is also validated
+against expected counts before its CSV row is emitted.
+
+Use `--files`, `--small-bytes`, `--large-bytes`, `--seed`, `--profiles`,
+`--workers`, `--queue-capacities`, and `--iterations` to control a run.
+`--dataset-root` writes into a new persistent directory for inspection;
+otherwise temporary datasets are removed. Each configuration receives one
+untimed warm-up. Filesystem caches, storage devices, background I/O, and
+thermal state can dominate results, so compare repeated runs on the same
+machine and do not treat the output as a universal performance threshold.
+
 ## Practical Applications
 
 [`afon-dupes`](apps/dupes/README.md) is a complete duplicate-file finder
@@ -166,6 +182,11 @@ hashes candidates in parallel, and verifies matching hashes byte for byte.
 parallel and deterministically merges status, endpoint, byte, and malformed-line
 aggregates.
 
+[`afon-manifest`](apps/manifest/README.md) creates and verifies deterministic
+SHA-256 directory manifests. Its versioned canonical format safely round-trips
+UTF-8 paths and verification classifies added, removed, changed, and unreadable
+files.
+
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target afon_dupes_cli --parallel
@@ -173,6 +194,10 @@ cmake --build build --target afon_dupes_cli --parallel
 
 cmake --build build --target afon_logs_cli --parallel
 ./build/apps/logs/afon-logs --workers 4 /var/log/httpd
+
+cmake --build build --target afon_manifest_cli --parallel
+./build/apps/manifest/afon-manifest create /data /backups/data.afon
+./build/apps/manifest/afon-manifest verify /data /backups/data.afon
 ```
 
 Set `AFON_BUILD_APPLICATIONS=OFF` to omit reference application targets.
