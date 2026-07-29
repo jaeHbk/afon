@@ -572,6 +572,20 @@ void expired_scope_deadline_stops_before_body_runs() {
   runtime.shutdown(afon::shutdown_mode::drain);
 }
 
+void scope_deadline_applies_to_uncooperative_body_work() {
+  afon::runtime runtime({.workers = 1, .queue_capacity = 1});
+
+  require_throws<afon::scope_deadline_exceeded>([&] {
+    runtime.run_until(std::chrono::steady_clock::now() + 10ms,
+                      [](afon::scope&) {
+      std::this_thread::sleep_for(30ms);
+    });
+  });
+
+  REQUIRE(runtime.stats().accepted == 0);
+  runtime.shutdown(afon::shutdown_mode::drain);
+}
+
 void scope_deadline_joins_cancelled_children() {
   afon::runtime runtime({.workers = 1, .queue_capacity = 2});
   std::promise<void> stop_observed;
@@ -808,6 +822,8 @@ int main() {
       {"scope deadline allows fast work", scope_deadline_allows_fast_work},
       {"expired scope deadline stops before body runs",
        expired_scope_deadline_stops_before_body_runs},
+      {"scope deadline applies to uncooperative body work",
+       scope_deadline_applies_to_uncooperative_body_work},
       {"scope deadline joins cancelled children",
        scope_deadline_joins_cancelled_children},
       {"child failure precedes scope deadline",
